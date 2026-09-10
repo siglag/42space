@@ -94,6 +94,11 @@ def init_state() -> State:
 
 def shell_rc() -> Path | None:
     shell = Path(os.environ.get("SHELL", "")).name
+    if shell not in {"zsh", "bash"}:
+        parent_shell = Path(os.environ.get("_", "")).name
+        if parent_shell in {"zsh", "bash"}:
+            shell = parent_shell
+
     if shell == "zsh":
         return Path.home() / ".zshrc"
     if shell == "bash":
