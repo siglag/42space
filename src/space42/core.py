@@ -22,6 +22,7 @@ class State:
     original_npm_cache: str | None = None
     original_npm_prefix: str | None = None
     original_pnpm_store: str | None = None
+    original_pnpm_configured: bool = False
     enabled: bool = False
 
 
@@ -71,7 +72,9 @@ def current_state() -> State | None:
     if not STATE_FILE.exists():
         return None
     try:
-        return State(**json.loads(STATE_FILE.read_text()))
+        data = json.loads(STATE_FILE.read_text())
+        data.setdefault("original_pnpm_configured", False)
+        return State(**data)
     except (OSError, TypeError, ValueError):
         return None
 
@@ -180,6 +183,11 @@ def ensure_state_directories(state: State) -> None:
             Path(path).mkdir(parents=True, exist_ok=True)
 
 
+def ensure_pnpm_state(state: State) -> None:
+    if command_exists("pnpm") and state.pnpm_store is None:
+        state.pnpm_store = str(Path(state.machine_root) / "pnpm" / "store")
+
+
 def capture_originals(state: State) -> None:
     if state.original_npm_cache is None and command_exists("npm"):
         current_cache = npm_value("cache")
@@ -191,14 +199,16 @@ def capture_originals(state: State) -> None:
         if current_prefix != state.npm_prefix:
             state.original_npm_prefix = current_prefix
 
-    if state.original_pnpm_store is None and command_exists("pnpm"):
+    if state.pnpm_store and not state.original_pnpm_configured and command_exists("pnpm"):
         current_store = pnpm_store()
+        state.original_pnpm_configured = current_store is not None
         if current_store != state.pnpm_store:
             state.original_pnpm_store = current_store
 
 
 def enable() -> State:
     state = current_state() or init_state()
+    ensure_pnpm_state(state)
     ensure_state_directories(state)
 
     if not state.enabled:
@@ -241,8 +251,11 @@ def disable() -> State:
             if code != 0:
                 raise RuntimeError(f"failed to restore npm prefix: {error}")
 
-    if state.original_pnpm_store and command_exists("pnpm"):
-        code, _, error = run(["pnpm", "config", "set", "store-dir", state.original_pnpm_store])
+    if command_exists("pnpm") and state.pnpm_store:
+        if state.original_pnpm_configured and state.original_pnpm_store:
+            code, _, error = run(["pnpm", "config", "set", "store-dir", state.original_pnpm_store])
+        else:
+            code, _, error = run(["pnpm", "config", "delete", "store-dir"])
         if code != 0:
             raise RuntimeError(f"failed to restore pnpm store: {error}")
 
@@ -277,7 +290,7 @@ def doctor() -> list[tuple[str, bool, str]]:
             checks.append(("npm cache", npm_value("cache") == state.npm_cache, state.npm_cache))
             checks.append(("npm prefix", npm_value("prefix") == state.npm_prefix, state.npm_prefix))
             checks.append(("shell path", path_configured(state), str(shell_rc() or "unsupported shell")))
-            if state.pnpm_store:
+            if state.pnpm_store and command_exists("pnpm"):
                 checks.append(("pnpm store", pnpm_store() == state.pnpm_store, state.pnpm_store))
         else:
             checks.append(("enabled", True, "disabled"))
