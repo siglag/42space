@@ -1,7 +1,10 @@
+# PYTHON_ARGCOMPLETE_OK
 from __future__ import annotations
 
 import argparse
 import sys
+
+import argcomplete
 
 from . import __version__
 from .core import disable as disable_storage
@@ -44,7 +47,7 @@ def command_enable() -> int:
     rc_file = shell_rc()
     if rc_file:
         print(f"shell path: {rc_file}")
-        print("restart your shell to use global npm binaries")
+        print("restart your shell to use global npm binaries and completion")
     else:
         print("shell path: unsupported shell")
     return 0
@@ -79,6 +82,11 @@ def build_parser() -> argparse.ArgumentParser:
         description="Keep development-tool storage off the 42 home quota.",
     )
     parser.add_argument("--version", action="version", version=__version__)
+    parser.add_argument(
+        "--completion",
+        choices=("bash", "zsh"),
+        help=argparse.SUPPRESS,
+    )
 
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("init", help="initialize local 42space storage")
@@ -91,7 +99,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main() -> int:
     parser = build_parser()
+    argcomplete.autocomplete(parser)
     args = parser.parse_args()
+
+    if args.completion:
+        print(argcomplete.shellcode(["42space"], shell=args.completion), end="")
+        return 0
 
     if args.command == "init":
         return command_init()
