@@ -19,6 +19,10 @@ class State:
     npm_cache: str
     npm_prefix: str
     pnpm_store: str | None = None
+    original_npm_cache: str | None = None
+    original_npm_prefix: str | None = None
+    original_pnpm_store: str | None = None
+    enabled: bool = False
 
 
 def run(command: list[str]) -> tuple[int, str, str]:
@@ -143,6 +147,18 @@ def configure_path(state: State) -> Path | None:
     return rc_file
 
 
+def remove_path_config(state: State) -> Path | None:
+    rc_file = shell_rc()
+    if rc_file is None or not rc_file.exists():
+        return rc_file
+
+    lines = rc_file.read_text().splitlines()
+    path_line = f'export PATH="{state.npm_prefix}/bin:$PATH"'
+    lines = [line for line in lines if line not in {PATH_MARKER, path_line}]
+    rc_file.write_text("\n".join(lines).rstrip() + "\n")
+    return rc_file
+
+
 def path_configured(state: State) -> bool:
     rc_file = shell_rc()
     if rc_file is None or not rc_file.exists():
@@ -150,10 +166,20 @@ def path_configured(state: State) -> bool:
     return f'export PATH="{state.npm_prefix}/bin:$PATH"' in rc_file.read_text()
 
 
+def ensure_state_directories(state: State) -> None:
+    for path in (state.npm_cache, state.npm_prefix, state.pnpm_store):
+        if path:
+            Path(path).mkdir(parents=True, exist_ok=True)
+
+
 def enable() -> State:
     state = current_state() or init_state()
-    if not Path(state.machine_root).exists():
-        state = init_state()
+    ensure_state_directories(state)
+
+    if not state.enabled:
+        state.original_npm_cache = npm_value("cache") if command_exists("npm") else None
+        state.original_npm_prefix = npm_value("prefix") if command_exists("npm") else None
+        state.original_pnpm_store = pnpm_store()
 
     if command_exists("npm"):
         code, _, error = run(["npm", "config", "set", "cache", state.npm_cache])
@@ -169,6 +195,36 @@ def enable() -> State:
             raise RuntimeError(f"failed to configure pnpm store: {error}")
 
     configure_path(state)
+    state.enabled = True
+    save_state(state)
+    return state
+
+
+def disable() -> State:
+    state = current_state()
+    if state is None:
+        raise RuntimeError("42space is not initialized")
+
+    if command_exists("npm"):
+        if state.original_npm_cache:
+            code, _, error = run(["npm", "config", "set", "cache", state.original_npm_cache])
+            if code != 0:
+                raise RuntimeError(f"failed to restore npm cache: {error}")
+        if state.original_npm_prefix:
+            code, _, error = run(["npm", "config", "set", "prefix", state.original_npm_prefix])
+            if code != 0:
+                raise RuntimeError(f"failed to restore npm prefix: {error}")
+
+    if state.original_pnpm_store and command_exists("pnpm"):
+        code, _, error = run(["pnpm", "config", "set", "store-dir", state.original_pnpm_store])
+        if code != 0:
+            raise RuntimeError(f"failed to restore pnpm store: {error}")
+
+    remove_path_config(state)
+    state.enabled = False
+    state.original_npm_cache = None
+    state.original_npm_prefix = None
+    state.original_pnpm_store = None
     save_state(state)
     return state
 
@@ -176,6 +232,7 @@ def enable() -> State:
 def status() -> dict[str, str | None]:
     state = current_state()
     return {
+        "enabled": "yes" if state and state.enabled else "no",
         "machine_root": state.machine_root if state else None,
         "npm_cache": npm_value("cache"),
         "npm_prefix": npm_value("prefix"),
@@ -193,11 +250,14 @@ def doctor() -> list[tuple[str, bool, str]]:
     if state:
         checks.append(("state", True, str(STATE_FILE)))
         checks.append(("machine root", Path(state.machine_root).is_dir(), state.machine_root))
-        checks.append(("npm cache", npm_value("cache") == state.npm_cache, state.npm_cache))
-        checks.append(("npm prefix", npm_value("prefix") == state.npm_prefix, state.npm_prefix))
-        checks.append(("shell path", path_configured(state), str(shell_rc() or "unsupported shell")))
-        if state.pnpm_store:
-            checks.append(("pnpm store", pnpm_store() == state.pnpm_store, state.pnpm_store))
+        if state.enabled:
+            checks.append(("npm cache", npm_value("cache") == state.npm_cache, state.npm_cache))
+            checks.append(("npm prefix", npm_value("prefix") == state.npm_prefix, state.npm_prefix))
+            checks.append(("shell path", path_configured(state), str(shell_rc() or "unsupported shell")))
+            if state.pnpm_store:
+                checks.append(("pnpm store", pnpm_store() == state.pnpm_store, state.pnpm_store))
+        else:
+            checks.append(("enabled", True, "disabled"))
     else:
         checks.append(("state", False, "not initialized"))
 
