@@ -13,7 +13,7 @@ authors = [{ name = "AboMeezO" }]
 dependencies = []
 
 [project.scripts]
-42space = "42space.cli:main"
+42space = "space42.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
