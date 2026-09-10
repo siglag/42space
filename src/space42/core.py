@@ -30,18 +30,18 @@ def command_exists(name: str) -> bool:
 
 
 def find_goinfre() -> Path | None:
-    candidates = [Path("/goinfre")]
-    for candidate in candidates:
-        if candidate.is_dir() and os.access(candidate, os.W_OK):
-            return candidate
+    username = os.environ.get("USER", "user")
+    user_root = Path("/goinfre") / username
+    if user_root.is_dir() and os.access(user_root, os.W_OK):
+        return user_root
     return None
 
 
 def machine_root() -> Path:
-    goinfre = find_goinfre()
-    if goinfre is None:
-        raise RuntimeError("/goinfre is unavailable or not writable on this machine")
-    root = goinfre / os.environ.get("USER", "user") / APP_NAME
+    goinfre_user_root = find_goinfre()
+    if goinfre_user_root is None:
+        raise RuntimeError("/goinfre is unavailable or user storage is not writable")
+    root = goinfre_user_root / APP_NAME
     root.mkdir(parents=True, exist_ok=True)
     return root
 
