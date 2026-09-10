@@ -122,6 +122,10 @@ def shell_rc() -> Path | None:
     return None
 
 
+def shell_rcs() -> list[Path]:
+    return [Path.home() / ".zshrc", Path.home() / ".bashrc"]
+
+
 def configure_path(state: State) -> Path | None:
     rc_file = shell_rc()
     if rc_file is None:
@@ -147,16 +151,20 @@ def configure_path(state: State) -> Path | None:
     return rc_file
 
 
-def remove_path_config(state: State) -> Path | None:
-    rc_file = shell_rc()
-    if rc_file is None or not rc_file.exists():
-        return rc_file
-
-    lines = rc_file.read_text().splitlines()
+def remove_path_config(state: State) -> list[Path]:
     path_line = f'export PATH="{state.npm_prefix}/bin:$PATH"'
-    lines = [line for line in lines if line not in {PATH_MARKER, path_line}]
-    rc_file.write_text("\n".join(lines).rstrip() + "\n")
-    return rc_file
+    changed: list[Path] = []
+
+    for rc_file in shell_rcs():
+        if not rc_file.exists():
+            continue
+        lines = rc_file.read_text().splitlines()
+        filtered = [line for line in lines if line not in {PATH_MARKER, path_line}]
+        if filtered != lines:
+            rc_file.write_text("\n".join(filtered).rstrip() + "\n")
+            changed.append(rc_file)
+
+    return changed
 
 
 def path_configured(state: State) -> bool:
@@ -220,6 +228,7 @@ def disable() -> State:
     if state is None:
         raise RuntimeError("42space is not initialized")
     if not state.enabled:
+        remove_path_config(state)
         return state
 
     if command_exists("npm"):
