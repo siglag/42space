@@ -113,7 +113,9 @@ def configure_path(state: State) -> Path | None:
     lines = [
         line
         for line in lines
-        if line != f'export PATH="{state.npm_prefix}/bin:$PATH"'
+        if not line.startswith("export PATH=\"")
+        or not line.endswith(":$PATH\"")
+        or state.npm_prefix not in line
     ]
     block = [
         "",
@@ -122,6 +124,13 @@ def configure_path(state: State) -> Path | None:
     ]
     rc_file.write_text("\n".join(lines).rstrip() + "\n" + "\n".join(block) + "\n")
     return rc_file
+
+
+def path_configured(state: State) -> bool:
+    rc_file = shell_rc()
+    if rc_file is None or not rc_file.exists():
+        return False
+    return f'export PATH="{state.npm_prefix}/bin:$PATH"' in rc_file.read_text()
 
 
 def enable() -> State:
@@ -142,6 +151,7 @@ def enable() -> State:
         if code != 0:
             raise RuntimeError(f"failed to configure pnpm store: {error}")
 
+    configure_path(state)
     save_state(state)
     return state
 
@@ -168,6 +178,7 @@ def doctor() -> list[tuple[str, bool, str]]:
         checks.append(("machine root", Path(state.machine_root).is_dir(), state.machine_root))
         checks.append(("npm cache", npm_value("cache") == state.npm_cache, state.npm_cache))
         checks.append(("npm prefix", npm_value("prefix") == state.npm_prefix, state.npm_prefix))
+        checks.append(("shell path", path_configured(state), str(shell_rc() or "unsupported shell")))
         if state.pnpm_store:
             checks.append(("pnpm store", pnpm_store() == state.pnpm_store, state.pnpm_store))
     else:
