@@ -1,0 +1,143 @@
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+from dataclasses import dataclass, asdict
+from pathlib import Path
+
+APP_NAME = "42space"
+STATE_DIR = Path.home() / ".config" / APP_NAME
+STATE_FILE = STATE_DIR / "state.json"
+
+
+@dataclass
+class State:
+    machine_root: str
+    npm_cache: str
+    npm_prefix: str
+    pnpm_store: str | None = None
+
+
+def run(command: list[str]) -> tuple[int, str, str]:
+    process = subprocess.run(command, text=True, capture_output=True)
+    return process.returncode, process.stdout.strip(), process.stderr.strip()
+
+
+def command_exists(name: str) -> bool:
+    return shutil.which(name) is not None
+
+
+def find_goinfre() -> Path | None:
+    candidates = [Path("/goinfre")]
+    for candidate in candidates:
+        if candidate.is_dir() and os.access(candidate, os.W_OK):
+            return candidate
+    return None
+
+
+def machine_root() -> Path:
+    goinfre = find_goinfre()
+    if goinfre is None:
+        raise RuntimeError("/goinfre is unavailable or not writable on this machine")
+    root = goinfre / os.environ.get("USER", "user") / APP_NAME
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def npm_value(key: str) -> str | None:
+    if not command_exists("npm"):
+        return None
+    code, output, _ = run(["npm", "config", "get", key])
+    return output if code == 0 else None
+
+
+def pnpm_store() -> str | None:
+    if not command_exists("pnpm"):
+        return None
+    code, output, _ = run(["pnpm", "config", "get", "store-dir"])
+    if code != 0 or not output or output == "undefined":
+        return None
+    return output
+
+
+def current_state() -> State | None:
+    if not STATE_FILE.exists():
+        return None
+    try:
+        return State(**json.loads(STATE_FILE.read_text()))
+    except (OSError, TypeError, ValueError):
+        return None
+
+
+def save_state(state: State) -> None:
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    STATE_FILE.write_text(json.dumps(asdict(state), indent=2) + "\n")
+
+
+def init_state() -> State:
+    root = machine_root()
+    state = State(
+        machine_root=str(root),
+        npm_cache=str(root / "npm" / "cache"),
+        npm_prefix=str(root / "npm-global"),
+        pnpm_store=str(root / "pnpm" / "store") if command_exists("pnpm") else None,
+    )
+    for path in (state.npm_cache, state.npm_prefix, state.pnpm_store):
+        if path:
+            Path(path).mkdir(parents=True, exist_ok=True)
+    save_state(state)
+    return state
+
+
+def enable() -> State:
+    state = current_state() or init_state()
+    if not Path(state.machine_root).exists():
+        state = init_state()
+
+    if command_exists("npm"):
+        code, _, error = run(["npm", "config", "set", "cache", state.npm_cache])
+        if code != 0:
+            raise RuntimeError(f"failed to configure npm cache: {error}")
+        code, _, error = run(["npm", "config", "set", "prefix", state.npm_prefix])
+        if code != 0:
+            raise RuntimeError(f"failed to configure npm prefix: {error}")
+
+    if state.pnpm_store and command_exists("pnpm"):
+        code, _, error = run(["pnpm", "config", "set", "store-dir", state.pnpm_store])
+        if code != 0:
+            raise RuntimeError(f"failed to configure pnpm store: {error}")
+
+    save_state(state)
+    return state
+
+
+def status() -> dict[str, str | None]:
+    state = current_state()
+    return {
+        "machine_root": state.machine_root if state else None,
+        "npm_cache": npm_value("cache"),
+        "npm_prefix": npm_value("prefix"),
+        "pnpm_store": pnpm_store(),
+    }
+
+
+def doctor() -> list[tuple[str, bool, str]]:
+    state = current_state()
+    checks: list[tuple[str, bool, str]] = []
+
+    goinfre = find_goinfre()
+    checks.append(("/goinfre", goinfre is not None, str(goinfre or "unavailable")))
+
+    if state:
+        checks.append(("state", True, str(STATE_FILE)))
+        checks.append(("machine root", Path(state.machine_root).is_dir(), state.machine_root))
+        checks.append(("npm cache", npm_value("cache") == state.npm_cache, state.npm_cache))
+        checks.append(("npm prefix", npm_value("prefix") == state.npm_prefix, state.npm_prefix))
+        if state.pnpm_store:
+            checks.append(("pnpm store", pnpm_store() == state.pnpm_store, state.pnpm_store))
+    else:
+        checks.append(("state", False, "not initialized"))
+
+    return checks
