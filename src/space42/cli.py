@@ -4,9 +4,11 @@ import argparse
 import sys
 
 from . import __version__
+from .core import configure_path
 from .core import doctor as run_doctor
 from .core import enable as enable_storage
 from .core import init_state
+from .core import shell_rc
 from .core import status as get_status
 
 
@@ -39,6 +41,12 @@ def command_enable() -> int:
     print(f"npm prefix: {state.npm_prefix}")
     if state.pnpm_store:
         print(f"pnpm store: {state.pnpm_store}")
+    rc_file = shell_rc()
+    if rc_file:
+        print(f"shell path: {rc_file}")
+        print("restart your shell to use global npm binaries")
+    else:
+        print("shell path: unsupported shell")
     return 0
 
 
