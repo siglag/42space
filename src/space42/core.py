@@ -11,6 +11,7 @@ APP_NAME = "42space"
 STATE_DIR = Path.home() / ".config" / APP_NAME
 STATE_FILE = STATE_DIR / "state.json"
 PATH_MARKER = f"# {APP_NAME}: npm global bin"
+COMPLETION_MARKER = f"# {APP_NAME}: completion"
 
 
 @dataclass
@@ -154,6 +155,30 @@ def configure_path(state: State) -> Path | None:
     return rc_file
 
 
+def configure_completion() -> Path | None:
+    rc_file = shell_rc()
+    shell = active_shell()
+    if rc_file is None or shell is None:
+        return None
+
+    rc_file.parent.mkdir(parents=True, exist_ok=True)
+    content = rc_file.read_text() if rc_file.exists() else ""
+    lines = content.splitlines()
+    lines = [line for line in lines if line != COMPLETION_MARKER]
+    lines = [
+        line
+        for line in lines
+        if not line.startswith('eval "$(42space --completion ')
+    ]
+    block = [
+        "",
+        COMPLETION_MARKER,
+        f'eval "$(42space --completion {shell})"',
+    ]
+    rc_file.write_text("\n".join(lines).rstrip() + "\n" + "\n".join(block) + "\n")
+    return rc_file
+
+
 def remove_path_config(state: State) -> list[Path]:
     path_line = f'export PATH="{state.npm_prefix}/bin:$PATH"'
     changed: list[Path] = []
@@ -170,11 +195,39 @@ def remove_path_config(state: State) -> list[Path]:
     return changed
 
 
+def remove_completion_config() -> list[Path]:
+    changed: list[Path] = []
+
+    for rc_file in shell_rcs():
+        if not rc_file.exists():
+            continue
+        lines = rc_file.read_text().splitlines()
+        filtered = [
+            line
+            for line in lines
+            if line != COMPLETION_MARKER
+            and not line.startswith('eval "$(42space --completion ')
+        ]
+        if filtered != lines:
+            rc_file.write_text("\n".join(filtered).rstrip() + "\n")
+            changed.append(rc_file)
+
+    return changed
+
+
 def path_configured(state: State) -> bool:
     rc_file = shell_rc()
     if rc_file is None or not rc_file.exists():
         return False
     return f'export PATH="{state.npm_prefix}/bin:$PATH"' in rc_file.read_text()
+
+
+def completion_configured() -> bool:
+    rc_file = shell_rc()
+    shell = active_shell()
+    if rc_file is None or shell is None or not rc_file.exists():
+        return False
+    return f'eval "$(42space --completion {shell})"' in rc_file.read_text()
 
 
 def ensure_state_directories(state: State) -> None:
@@ -228,6 +281,7 @@ def enable() -> State:
             raise RuntimeError(f"failed to configure pnpm store: {error}")
 
     configure_path(state)
+    configure_completion()
     state.enabled = True
     save_state(state)
     return state
@@ -239,6 +293,7 @@ def disable() -> State:
         raise RuntimeError("42space is not initialized")
     if not state.enabled:
         remove_path_config(state)
+        remove_completion_config()
         return state
 
     if command_exists("npm"):
@@ -260,6 +315,7 @@ def disable() -> State:
             raise RuntimeError(f"failed to restore pnpm store: {error}")
 
     remove_path_config(state)
+    remove_completion_config()
     state.enabled = False
     save_state(state)
     return state
@@ -290,6 +346,7 @@ def doctor() -> list[tuple[str, bool, str]]:
             checks.append(("npm cache", npm_value("cache") == state.npm_cache, state.npm_cache))
             checks.append(("npm prefix", npm_value("prefix") == state.npm_prefix, state.npm_prefix))
             checks.append(("shell path", path_configured(state), str(shell_rc() or "unsupported shell")))
+            checks.append(("completion", completion_configured(), str(shell_rc() or "unsupported shell")))
             if state.pnpm_store and command_exists("pnpm"):
                 checks.append(("pnpm store", pnpm_store() == state.pnpm_store, state.pnpm_store))
         else:
