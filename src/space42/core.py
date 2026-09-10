@@ -92,13 +92,25 @@ def init_state() -> State:
     return state
 
 
-def shell_rc() -> Path | None:
-    shell = Path(os.environ.get("SHELL", "")).name
-    if shell not in {"zsh", "bash"}:
-        parent_shell = Path(os.environ.get("_", "")).name
-        if parent_shell in {"zsh", "bash"}:
-            shell = parent_shell
+def active_shell() -> str | None:
+    try:
+        code, output, _ = run(["ps", "-p", str(os.getppid()), "-o", "comm="])
+    except OSError:
+        code, output = 1, ""
 
+    if code == 0:
+        shell = Path(output).name
+        if shell in {"zsh", "bash"}:
+            return shell
+
+    shell = Path(os.environ.get("SHELL", "")).name
+    if shell in {"zsh", "bash"}:
+        return shell
+    return None
+
+
+def shell_rc() -> Path | None:
+    shell = active_shell()
     if shell == "zsh":
         return Path.home() / ".zshrc"
     if shell == "bash":
