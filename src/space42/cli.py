@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 
 import argcomplete
@@ -14,65 +15,116 @@ from .core import init_state
 from .core import shell_rc
 from .core import status as get_status
 
+RESET = "\033[0m"
+BOLD = "\033[1m"
+DIM = "\033[2m"
+RED = "\033[31m"
+GREEN = "\033[32m"
+YELLOW = "\033[33m"
+CYAN = "\033[36m"
+
+
+def color(code: str, text: str) -> str:
+    if not sys.stdout.isatty() or os.environ.get("NO_COLOR"):
+        return text
+    return f"{code}{text}{RESET}"
+
+
+def label(text: str) -> str:
+    return color(BOLD + CYAN, text)
+
+
+def success(text: str) -> str:
+    return color(GREEN, text)
+
+
+def warning(text: str) -> str:
+    return color(YELLOW, text)
+
+
+def error(text: str) -> str:
+    return color(RED, text)
+
+
+def muted(text: str) -> str:
+    return color(DIM, text)
+
 
 def print_status() -> None:
     values = get_status()
+    print(label("42space status"))
+    print()
     for name, value in values.items():
-        print(f"{name:12} {value or 'not configured'}")
+        display_value = value or "not configured"
+        if name == "enabled":
+            display_value = success(display_value) if value == "yes" else warning(display_value)
+        else:
+            display_value = muted(display_value)
+        print(f"{name:12} {display_value}")
 
 
 def command_init() -> int:
     try:
         state = init_state()
-    except RuntimeError as error:
-        print(f"error: {error}", file=sys.stderr)
+    except RuntimeError as caught_error:
+        print(f"{error('error:')} {caught_error}", file=sys.stderr)
         return 1
 
-    print(f"initialized: {state.machine_root}")
+    print(f"{success('initialized:')} {state.machine_root}")
     return 0
 
 
 def command_enable() -> int:
     try:
         state = enable_storage()
-    except RuntimeError as error:
-        print(f"error: {error}", file=sys.stderr)
+    except RuntimeError as caught_error:
+        print(f"{error('error:')} {caught_error}", file=sys.stderr)
         return 1
 
-    print(f"enabled: {state.machine_root}")
-    print(f"npm cache: {state.npm_cache}")
-    print(f"npm prefix: {state.npm_prefix}")
+    print(success("42space enabled"))
+    print(f"{label('machine root:')} {state.machine_root}")
+    print(f"{label('npm cache:')}   {state.npm_cache}")
+    print(f"{label('npm prefix:')}  {state.npm_prefix}")
     if state.pnpm_store:
-        print(f"pnpm store: {state.pnpm_store}")
+        print(f"{label('pnpm store:')}  {state.pnpm_store}")
     rc_file = shell_rc()
     if rc_file:
-        print(f"shell path: {rc_file}")
-        print("restart your shell to use global npm binaries and completion")
+        print(f"{label('shell:')}       {rc_file}")
+        print(muted("restart your shell to use global npm binaries and completion"))
     else:
-        print("shell path: unsupported shell")
+        print(f"{label('shell:')}       {warning('unsupported shell')}")
     return 0
 
 
 def command_disable() -> int:
     try:
         state = disable_storage()
-    except RuntimeError as error:
-        print(f"error: {error}", file=sys.stderr)
+    except RuntimeError as caught_error:
+        print(f"{error('error:')} {caught_error}", file=sys.stderr)
         return 1
 
-    print(f"disabled: {state.machine_root}")
-    print("npm and shell configuration restored")
-    print("42space data was left untouched")
+    print(success("42space disabled"))
+    print(f"{label('machine root:')} {state.machine_root}")
+    print(muted("npm and shell configuration restored"))
+    print(muted("42space data was left untouched"))
     return 0
 
 
 def command_doctor() -> int:
     checks = run_doctor()
     failed = False
+    print(label("42space doctor"))
+    print()
     for name, passed, detail in checks:
-        marker = "OK" if passed else "FAIL"
-        print(f"[{marker:4}] {name:12} {detail}")
+        marker = success("✓") if passed else error("✗")
+        detail_text = muted(detail)
+        print(f"{marker} {name:12} {detail_text}")
         failed |= not passed
+    print()
+    if failed:
+        print(error("Some checks failed."))
+    else:
+        print(success("Everything looks good."))
     return 1 if failed else 0
 
 
