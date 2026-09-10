@@ -4,6 +4,7 @@ import argparse
 import sys
 
 from . import __version__
+from .core import disable as disable_storage
 from .core import doctor as run_doctor
 from .core import enable as enable_storage
 from .core import init_state
@@ -49,6 +50,19 @@ def command_enable() -> int:
     return 0
 
 
+def command_disable() -> int:
+    try:
+        state = disable_storage()
+    except RuntimeError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+
+    print(f"disabled: {state.machine_root}")
+    print("npm and shell configuration restored")
+    print("42space data was left untouched")
+    return 0
+
+
 def command_doctor() -> int:
     checks = run_doctor()
     failed = False
@@ -69,6 +83,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("init", help="initialize local 42space storage")
     commands.add_parser("enable", help="configure supported package managers")
+    commands.add_parser("disable", help="restore package manager configuration")
     commands.add_parser("status", help="show current storage configuration")
     commands.add_parser("doctor", help="check the 42space setup")
     return parser
@@ -82,6 +97,8 @@ def main() -> int:
         return command_init()
     if args.command == "enable":
         return command_enable()
+    if args.command == "disable":
+        return command_disable()
     if args.command == "status":
         print_status()
         return 0
