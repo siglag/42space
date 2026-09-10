@@ -4,7 +4,6 @@ import argparse
 import sys
 
 from . import __version__
-from .core import configure_path
 from .core import doctor as run_doctor
 from .core import enable as enable_storage
 from .core import init_state
