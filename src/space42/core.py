@@ -10,6 +10,7 @@ from pathlib import Path
 APP_NAME = "42space"
 STATE_DIR = Path.home() / ".config" / APP_NAME
 STATE_FILE = STATE_DIR / "state.json"
+PATH_MARKER = f"# {APP_NAME}: npm global bin"
 
 
 @dataclass
@@ -89,6 +90,38 @@ def init_state() -> State:
             Path(path).mkdir(parents=True, exist_ok=True)
     save_state(state)
     return state
+
+
+def shell_rc() -> Path | None:
+    shell = Path(os.environ.get("SHELL", "")).name
+    if shell == "zsh":
+        return Path.home() / ".zshrc"
+    if shell == "bash":
+        return Path.home() / ".bashrc"
+    return None
+
+
+def configure_path(state: State) -> Path | None:
+    rc_file = shell_rc()
+    if rc_file is None:
+        return None
+
+    rc_file.parent.mkdir(parents=True, exist_ok=True)
+    content = rc_file.read_text() if rc_file.exists() else ""
+    lines = content.splitlines()
+    lines = [line for line in lines if line != PATH_MARKER]
+    lines = [
+        line
+        for line in lines
+        if line != f'export PATH="{state.npm_prefix}/bin:$PATH"'
+    ]
+    block = [
+        "",
+        PATH_MARKER,
+        f'export PATH="{state.npm_prefix}/bin:$PATH"',
+    ]
+    rc_file.write_text("\n".join(lines).rstrip() + "\n" + "\n".join(block) + "\n")
+    return rc_file
 
 
 def enable() -> State:
