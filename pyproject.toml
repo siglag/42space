@@ -10,7 +10,9 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "AboMeezO" }]
-dependencies = []
+dependencies = [
+    "argcomplete>=3.7,<4",
+]
 
 [project.scripts]
 42space = "space42.cli:main"
