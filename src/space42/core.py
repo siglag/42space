@@ -4,7 +4,7 @@ import json
 import os
 import shutil
 import subprocess
-from dataclasses import dataclass, asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 APP_NAME = "42space"
@@ -172,14 +172,29 @@ def ensure_state_directories(state: State) -> None:
             Path(path).mkdir(parents=True, exist_ok=True)
 
 
+def capture_originals(state: State) -> None:
+    if state.original_npm_cache is None and command_exists("npm"):
+        current_cache = npm_value("cache")
+        if current_cache != state.npm_cache:
+            state.original_npm_cache = current_cache
+
+    if state.original_npm_prefix is None and command_exists("npm"):
+        current_prefix = npm_value("prefix")
+        if current_prefix != state.npm_prefix:
+            state.original_npm_prefix = current_prefix
+
+    if state.original_pnpm_store is None and command_exists("pnpm"):
+        current_store = pnpm_store()
+        if current_store != state.pnpm_store:
+            state.original_pnpm_store = current_store
+
+
 def enable() -> State:
     state = current_state() or init_state()
     ensure_state_directories(state)
 
     if not state.enabled:
-        state.original_npm_cache = npm_value("cache") if command_exists("npm") else None
-        state.original_npm_prefix = npm_value("prefix") if command_exists("npm") else None
-        state.original_pnpm_store = pnpm_store()
+        capture_originals(state)
 
     if command_exists("npm"):
         code, _, error = run(["npm", "config", "set", "cache", state.npm_cache])
@@ -204,6 +219,8 @@ def disable() -> State:
     state = current_state()
     if state is None:
         raise RuntimeError("42space is not initialized")
+    if not state.enabled:
+        return state
 
     if command_exists("npm"):
         if state.original_npm_cache:
@@ -222,9 +239,6 @@ def disable() -> State:
 
     remove_path_config(state)
     state.enabled = False
-    state.original_npm_cache = None
-    state.original_npm_prefix = None
-    state.original_pnpm_store = None
     save_state(state)
     return state
 
