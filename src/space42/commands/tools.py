@@ -6,7 +6,7 @@ import copy
 import re
 from pathlib import Path
 
-from .. import catalog, machine, manifest, strategies
+from .. import catalog, machine, manifest, strategies, vscode
 from ..fsutil import OfflineError, download, fetch_text, human_bytes, remove_path
 from ..paths import Paths
 from ..ui import fail, muted, success, warning
@@ -35,8 +35,10 @@ def _pin_checksum(paths: Paths, data: dict, facts: dict) -> str:
     return digest
 
 
-def _add_package(paths: Paths, name: str, strategy: str, package: str, requires: list[str]) -> str:
-    data = manifest.read_spec_data(paths, name) or {"name": name, "kind": "packages", "strategy": strategy, "packages": []}
+def _add_package(paths: Paths, name: str, strategy: str, package: str, requires: list[str], new: dict | None = None) -> str:
+    data = manifest.read_spec_data(paths, name) or new or {
+        "name": name, "kind": "packages", "strategy": strategy, "packages": [],
+    }
     if package in data["packages"]:
         print(muted(f"{package} is already in {name}"))
         return name
@@ -56,6 +58,9 @@ def cmd_add(paths: Paths, args) -> int:
             requires = ["node"] if manifest.read_spec_data(paths, "node") else []
             name = _add_package(paths, "npm-globals", "npm-global", target[4:], requires)
             message = f"42space: add npm package {target[4:]}"
+        elif target.startswith("vscode:"):
+            name = _add_package(paths, vscode.SPEC_NAME, "vscode-ext", target[7:], [], vscode.new_spec())
+            message = f"42space: add vscode extension {target[7:]}"
         elif target.startswith("uv:"):
             name = _add_package(paths, "uv-tools", "uv-tool", target[3:], [])
             message = f"42space: add uv tool {target[3:]}"
@@ -107,9 +112,9 @@ def cmd_add(paths: Paths, args) -> int:
 
 def cmd_remove(paths: Paths, args) -> int:
     file = manifest.spec_file(paths, args.tool)
-    if args.tool.startswith(("npm:", "uv:")):
+    if args.tool.startswith(("npm:", "uv:", "vscode:")):
         kind, package = args.tool.split(":", 1)
-        name = "npm-globals" if kind == "npm" else "uv-tools"
+        name = {"npm": "npm-globals", "uv": "uv-tools", "vscode": vscode.SPEC_NAME}[kind]
         data = manifest.read_spec_data(paths, name)
         if not data or package not in data.get("packages", []):
             return fail(f"{package} is not managed")
