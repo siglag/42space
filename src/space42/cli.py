@@ -14,6 +14,7 @@ from .commands.setup import cmd_disable, cmd_enable, cmd_migrate, cmd_remote, cm
 from .commands.state import cmd_doctor, cmd_init, cmd_status, cmd_sync
 from .commands.storage import cmd_quota, cmd_relocate
 from .commands.tools import cmd_add, cmd_gc, cmd_remove
+from .commands.upgrade import cmd_rollback, cmd_upgrade
 from .paths import Paths
 from .ui import fail
 
@@ -74,6 +75,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--accept-loss", action="store_true", help="required for --class data")
     p.add_argument("--drop", action="store_true", help="delete cache contents instead of moving them")
 
+    p = sub.add_parser("upgrade", help=helps["upgrade"])
+    p.add_argument("tools", nargs="*", help="default: every catalog tool and package set")
+    p.add_argument("--to", metavar="VERSION", help="exact version (one tool)")
+
+    p = sub.add_parser("rollback", help=helps["rollback"])
+    p.add_argument("tool")
+
     p = sub.add_parser("remove", help=helps["remove"])
     p.add_argument("tool")
 
@@ -110,6 +118,8 @@ HANDLERS = {
     "doctor": cmd_doctor,
     "add": cmd_add,
     "remove": cmd_remove,
+    "upgrade": cmd_upgrade,
+    "rollback": cmd_rollback,
     "quota": cmd_quota,
     "relocate": cmd_relocate,
     "scan": cmd_scan,
