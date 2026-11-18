@@ -126,3 +126,91 @@ def _strings(value: Any) -> list[str]:
     if isinstance(value, dict):
         return [s for item in value.values() for s in _strings(item)]
     return []
+
+
+def load_specs(paths: Paths) -> dict[str, ToolSpec]:
+    specs: dict[str, ToolSpec] = {}
+    errors: list[str] = []
+    if not paths.tools_d.is_dir():
+        return specs
+    for file in sorted(paths.tools_d.glob("*.toml")):
+        try:
+            with open(file, "rb") as handle:
+                data = tomllib.load(handle)
+        except (OSError, tomllib.TOMLDecodeError) as caught:
+            errors.append(f"{file.name}: {caught}")
+            continue
+        problems = validate(data, file.name)
+        if problems:
+            errors.extend(problems)
+            continue
+        if data["name"] in specs:
+            errors.append(f"{file.name}: duplicate tool name {data['name']!r}")
+            continue
+        specs[data["name"]] = ToolSpec(data, file)
+    if errors:
+        raise ManifestError("invalid manifest:\n  " + "\n  ".join(errors))
+    return specs
+
+
+def spec_file(paths: Paths, name: str) -> Path:
+    return paths.tools_d / f"{name}.toml"
+
+
+def save_spec(paths: Paths, data: dict[str, Any]) -> Path:
+    problems = validate(data)
+    if problems:
+        raise ManifestError("; ".join(problems))
+    target = spec_file(paths, data["name"])
+    header = "Managed by 42space. Hand edits are fine; run `42space sync` afterwards."
+    atomic_write(target, tomlw.dumps(data, header=header))
+    return target
+
+
+def read_spec_data(paths: Paths, name: str) -> dict[str, Any] | None:
+    target = spec_file(paths, name)
+    if not target.exists():
+        return None
+    with open(target, "rb") as handle:
+        return tomllib.load(handle)
+
+
+def topo_order(specs: dict[str, ToolSpec]) -> list[str]:
+    order: list[str] = []
+    state: dict[str, int] = {}
+
+    def visit(name: str, chain: list[str]) -> None:
+        if state.get(name) == 2:
+            return
+        if state.get(name) == 1:
+            raise ManifestError("dependency cycle: " + " -> ".join(chain + [name]))
+        if name not in specs:
+            raise ManifestError(f"{chain[-1]} requires unknown tool {name!r}")
+        state[name] = 1
+        for requirement in specs[name].requires:
+            visit(requirement, chain + [name])
+        state[name] = 2
+        order.append(name)
+
+    for name in sorted(specs):
+        visit(name, [])
+    return order
+
+
+def compute_generation(paths: Paths) -> str:
+    parts = [f"schema={SCHEMA}"]
+    files = [paths.config_file, paths.env_file]
+    if paths.tools_d.is_dir():
+        files += sorted(paths.tools_d.glob("*.toml"))
+    for file in files:
+        if file.exists():
+            parts.append(f"{file.name}\0{file.read_text()}")
+    return sha256_text("\n\0".join(parts))[:20]
+
+
+def write_generation(paths: Paths) -> str:
+    generation = compute_generation(paths)
+    current = paths.generation_file.read_text().strip() if paths.generation_file.exists() else ""
+    if current != generation:
+        atomic_write(paths.generation_file, generation + "\n")
+    return generation
