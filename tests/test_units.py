@@ -44,6 +44,10 @@ class ManifestTest(unittest.TestCase):
     def test_rejects_unknown_strategy(self) -> None:
         self.assertTrue(manifest.validate(self.base(strategy="curl-pipe-sh")))
 
+    def test_rejects_bad_lazy_function_name(self) -> None:
+        errors = manifest.validate(self.base(expose={"lazy": {"rm -rf": "x.sh"}}))
+        self.assertTrue(any("expose.lazy" in e for e in errors))
+
     def test_topo_order_and_cycles(self) -> None:
         specs = {
             "a": ToolSpec({"name": "a", "strategy": "env", "requires": ["b"]}),
