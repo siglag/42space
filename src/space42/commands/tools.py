@@ -101,3 +101,74 @@ def cmd_add(paths: Paths, args) -> int:
     if args.no_sync:
         return 0
     return run_sync(paths, verbose=False)
+
+
+def cmd_remove(paths: Paths, args) -> int:
+    file = manifest.spec_file(paths, args.tool)
+    if args.tool.startswith(("npm:", "uv:")):
+        kind, package = args.tool.split(":", 1)
+        name = "npm-globals" if kind == "npm" else "uv-tools"
+        data = manifest.read_spec_data(paths, name)
+        if not data or package not in data.get("packages", []):
+            return fail(f"{package} is not managed")
+        data["packages"].remove(package)
+        manifest.save_spec(paths, data)
+        print(f"{success('removed')} {package} from {name} {muted('(installed files stay until reinstall)')}")
+    elif file.exists():
+        file.unlink()
+        (paths.receipts / f"{args.tool}.json").unlink(missing_ok=True)
+        print(f"{success('removed')} {args.tool} {muted('(files stay until `42space gc`)')}")
+    else:
+        return fail(f"{args.tool} is not managed")
+    record_change(paths, f"42space: remove {args.tool}")
+    return run_sync(paths, quiet=True) if paths.goinfre_available() else 0
+
+
+def _size(item: Path) -> int:
+    if item.is_file():
+        return item.stat().st_size
+    return sum(f.stat().st_size for f in item.rglob("*") if f.is_file() and not f.is_symlink())
+
+
+def cmd_gc(paths: Paths, args) -> int:
+    if not paths.goinfre_available() or not paths.tools.is_dir():
+        print("nothing to collect")
+        return 0
+    specs = manifest.load_specs(paths)
+    env = strategies.RunEnv(paths=paths, facts=machine.facts())
+    keep: set[Path] = set()
+    referenced: set[str] = set()
+    for spec in specs.values():
+        keep.add(strategies.get(spec).prefix(env, spec).resolve())
+        checksum = spec.source.get("sha256")
+        if isinstance(checksum, dict):
+            referenced |= set(checksum.values())
+        elif checksum:
+            referenced.add(checksum)
+    shared = {"npm-global", "uv-tools", "uv-python"}
+    garbage: list[Path] = []
+    for tool_dir in sorted(paths.tools.iterdir()):
+        if tool_dir.name in shared or not tool_dir.is_dir():
+            continue
+        for version_dir in sorted(tool_dir.iterdir()):
+            if version_dir.name != "current" and version_dir.resolve() not in keep:
+                garbage.append(version_dir)
+    for file in sorted(paths.downloads.glob("*")):
+        if file.is_file() and file.name not in referenced:
+            garbage.append(file)
+    quarantine = paths.downloads / "quarantine"
+    if quarantine.is_dir():
+        garbage.append(quarantine)
+    total = 0
+    for item in garbage:
+        size = _size(item)
+        total += size
+        print(f"  {'would remove' if args.dry_run else 'removed'} {item} {muted(human_bytes(size))}")
+        if not args.dry_run:
+            remove_path(item)
+            parent = item.parent
+            if parent.parent == paths.tools and not [p for p in parent.iterdir() if p.name != "current"]:
+                remove_path(parent)
+    print(f"{human_bytes(total)} {'reclaimable' if args.dry_run else 'reclaimed'}")
+    return 0
+
