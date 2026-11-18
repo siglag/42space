@@ -50,6 +50,10 @@ class Paths:
         return self.repo / "env.toml"
 
     @property
+    def lock_file(self) -> Path:
+        return self.repo / "42space.lock"
+
+    @property
     def generation_file(self) -> Path:
         return self.repo / ".generation"
 
