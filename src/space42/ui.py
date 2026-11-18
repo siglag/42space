@@ -52,6 +52,7 @@ def print_report(report: syncmod.Report, verbose: bool = True) -> None:
         "failed": error("✗"),
         "blocked": error("✗"),
         "offline": warning("…"),
+        "approval": warning("?"),
     }
     words = {"skip": "up to date", "install": "installed", "repair": "repaired"}
     for step in report.steps:
