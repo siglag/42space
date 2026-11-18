@@ -313,3 +313,110 @@ def apply_links(env: strategies.RunEnv, specs: dict[str, ToolSpec], steps: list[
                 report.warnings.append(f"{link}: exists and is not a symlink; left untouched")
                 continue
             atomic_symlink(target, link)
+
+
+# ------------------------------------------------------------------ entry ----
+def run(
+    paths: Paths,
+    *,
+    dry_run: bool = False,
+    auto: bool = False,
+    out: Callable[[str], None] = print,
+) -> tuple[int, Report]:
+    report = Report()
+    started = time.monotonic()
+    cfg = load_config(paths)
+    if not paths.goinfre_available():
+        out(f"error: {paths.goinfre_user} is missing or not writable; nothing can be installed here")
+        return EXIT_ERROR, report
+    paths.ensure_layout()
+    generation = manifest.write_generation(paths)
+    shellfiles.write_shell_files(paths, cfg["restore"].get("on_login", "background"))
+
+    if auto and paths.last_auto.exists():
+        age = time.time() - paths.last_auto.stat().st_mtime
+        if age < cfg["restore"].get("retry_minutes", 10) * 60:
+            return EXIT_OK, report
+
+    try:
+        with file_lock(paths.locks / "sync.lock", blocking=not auto):
+            if auto:
+                paths.last_auto.touch()
+            code = _locked_run(paths, cfg, generation, report, dry_run, out)
+    except LockBusy:
+        out("another sync is already running")
+        return EXIT_OK, report
+    report.seconds = time.monotonic() - started
+    if not dry_run:
+        machine.write_marker(paths, generation, report.summary())
+        if auto:
+            _write_notice(paths, report)
+    return code, report
+
+
+def _write_notice(paths: Paths, report: Report) -> None:
+    summary = report.summary()
+    if report.failed:
+        text = f"42space: sync finished with {summary['failed']} failure(s); run '42space status'"
+    elif report.offline:
+        text = f"42space: offline, {summary['offline']} tool(s) deferred; will retry"
+    else:
+        text = f"42space: environment ready ({summary['ok']} tools, {summary['secs']}s). Open a new shell to load it."
+    atomic_write(paths.notice, text + "\n")
+
+
+def _locked_run(paths: Paths, cfg: dict[str, Any], generation: str, report: Report, dry_run: bool, out: Callable[[str], None]) -> int:
+    specs = manifest.load_specs(paths)
+    order = manifest.topo_order(specs)
+    env = strategies.RunEnv(paths=paths, facts=machine.facts(), log=lambda message: None)
+    steps = plan(env, specs, order)
+    report.steps = steps
+
+    if dry_run:
+        return EXIT_OK
+
+    _clean_tmp(paths)
+    download_errors = _prefetch(env, specs, steps, cfg["restore"].get("parallel_downloads", 4))
+    failed: set[str] = set()
+    for step in steps:
+        spec = specs[step.name]
+        broken = [r for r in spec.requires if r in failed]
+        if broken and step.action in ("install", "repair", "skip"):
+            step.action, step.error = "blocked", f"requires {', '.join(broken)}"
+            failed.add(step.name)
+            continue
+        if step.action not in ("install", "repair"):
+            if step.action == "skip" and step.prefix is not None:
+                env.extra_path += _bin_dirs(env, spec, step.prefix)
+            continue
+        out(f"  {step.name}: {step.reason} → installing")
+        try:
+            if step.name in download_errors:
+                raise download_errors[step.name]
+            _apply_step(env, spec, step)
+            env.extra_path += _bin_dirs(env, spec, step.prefix)
+        except OfflineError as caught:
+            step.action, step.error = "offline", str(caught)
+            failed.add(step.name)
+        except (ChecksumError, RuntimeError, OSError, manifest.ManifestError) as caught:
+            step.action, step.error = "failed", str(caught)
+            failed.add(step.name)
+
+    paths_list, variables = environment(paths, cfg, specs, steps)
+    build_bin(env, specs, steps, report)
+    apply_links(env, specs, steps, report)
+    atomic_write(paths.env_sh, shellfiles.render_env_sh(paths_list, variables))
+
+    if report.failed:
+        return EXIT_PARTIAL
+    if report.offline:
+        return EXIT_OFFLINE
+    atomic_write(paths.applied, generation + "\n")
+    return EXIT_OK
+
+
+def _bin_dirs(env: strategies.RunEnv, spec: ToolSpec, prefix: Path | None) -> list[str]:
+    if prefix is None:
+        return []
+    dirs = {str(path.parent) for path in strategies.get(spec).bins(env, spec, prefix).values()}
+    return sorted(dirs)
