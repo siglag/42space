@@ -11,6 +11,7 @@ import re
 import subprocess
 from pathlib import Path
 
+from .. import journal
 from ..catalog import CATALOG
 from ..inbox import Candidate
 from ..manifest import ToolSpec
@@ -18,6 +19,8 @@ from ..paths import Paths
 from ..sync import VERSION_RE
 
 CPYTHON = re.compile(r"^cpython-(\d+\.\d+)")
+NAME_GUESS = re.compile(r"^([a-z][a-z0-9_]*?)(?=[-_.]v?\d|[-_](?:linux|x86|amd64|x64|arm|aarch|static)|$)", re.IGNORECASE)
+VERSION_IN_URL = re.compile(r"[/_-]v?(\d+\.\d+(?:\.\d+)*)")
 
 
 def _executables(directory: Path) -> list[str]:
@@ -92,8 +95,22 @@ def installs(paths: Paths, specs: dict[str, ToolSpec]) -> list[Candidate]:
                                    {"type": "add", "target": f"{name}@{version}"},
                                    hint=f"after it is managed, {entry} can be deleted"))
         else:
-            shown = ", ".join(executables[:4]) + ("…" if len(executables) > 4 else "")
-            found.append(Candidate("install", entry.name, f"unmanaged install {entry} (bin: {shown})",
-                                   hint="describe it so other machines get it: "
-                                        "42space add <name>@<version> --url <download-url>"))
+            found.append(_unknown(paths, entry, executables))
     return found
+
+
+def _unknown(paths: Paths, entry: Path, executables: list[str]) -> Candidate:
+    """An install no recipe recognises. If the journal saw it being downloaded,
+    draft `add --url`; otherwise only explain what is needed."""
+    shown = ", ".join(executables[:4]) + ("…" if len(executables) > 4 else "")
+    url = journal.find_download(paths, entry.name)
+    name = NAME_GUESS.match(entry.name)
+    version = VERSION_IN_URL.search(url) if url else None
+    if url and name and version:
+        action = {"type": "add_url", "name": name.group(1).lower(), "version": version.group(1), "url": url}
+        return Candidate("install", entry.name, f"unmanaged install {entry} (downloaded from {url})", action,
+                         hint=f"after it is managed, {entry} can be deleted")
+    hint = "describe it so other machines get it: 42space add <name>@<version> --url <download-url>"
+    if url:
+        hint += f" (it was probably downloaded from {url})"
+    return Candidate("install", entry.name, f"unmanaged install {entry} (bin: {shown})", hint=hint)
