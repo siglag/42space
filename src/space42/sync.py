@@ -237,3 +237,79 @@ def _clean_tmp(paths: Paths) -> None:
     if paths.tmp.is_dir():
         for entry in paths.tmp.iterdir():
             remove_path(entry)
+
+
+# --------------------------------------------------------------- exposing ----
+def environment(paths: Paths, cfg: dict[str, Any], specs: dict[str, ToolSpec], steps: list[Step]) -> tuple[list[str], dict[str, str]]:
+    context = paths.template_context()
+    path_entries = [str(paths.bin)]
+    variables: dict[str, str] = {}
+    for policy in cfg.get("policies", {}).values():
+        if policy.get("enabled", True):
+            path_entries += render(policy.get("path", []), context)
+            variables.update(render(policy.get("env", {}), context))
+    active = {s.name for s in steps if s.action in ("skip", "install", "repair", "system")}
+    for name, spec in specs.items():
+        if name in active:
+            expose = spec.expose
+            path_entries += render(expose.get("path", []), context)
+            variables.update(render(expose.get("env", {}), context))
+    user_env = load_env(paths)
+    path_entries += render(user_env["path"], context)
+    variables.update({k: str(v) for k, v in render(user_env["vars"], context).items()})
+    unique: list[str] = []
+    for entry in path_entries:
+        if entry not in unique:
+            unique.append(entry)
+    return unique, variables
+
+
+def build_bin(env: strategies.RunEnv, specs: dict[str, ToolSpec], steps: list[Step], report: Report) -> None:
+    paths = env.paths
+    links: dict[str, Path] = {}
+    owner: dict[str, str] = {}
+    for step in steps:
+        if step.action not in ("skip", "install", "repair") or step.prefix is None:
+            continue
+        spec = specs[step.name]
+        for name, target in strategies.get(spec).bins(env, spec, step.prefix).items():
+            if name in owner and owner[name] != step.name:
+                report.warnings.append(f"{name}: provided by {owner[name]} and {step.name}; using {step.name}")
+            links[name] = target
+            owner[name] = step.name
+    stamp = time.strftime("%Y%m%d%H%M%S")
+    new_dir = Path(tempfile.mkdtemp(prefix=f"bin.{stamp}.", dir=paths.root))
+    new_dir.chmod(0o755)
+    for name, target in sorted(links.items()):
+        os.symlink(target, new_dir / name)
+    if paths.bin.exists() and not paths.bin.is_symlink():
+        os.replace(paths.bin, paths.root / f"bin.legacy.{stamp}")
+    atomic_symlink(new_dir.name, paths.bin)
+    for old in paths.root.glob("bin.*"):
+        if old != new_dir and not old.name.startswith("bin.legacy"):
+            remove_path(old)
+
+
+def apply_links(env: strategies.RunEnv, specs: dict[str, ToolSpec], steps: list[Step], report: Report) -> None:
+    active = {s.name for s in steps if s.action in ("skip", "install", "repair")}
+    root = str(env.paths.root)
+    for name, spec in specs.items():
+        if name not in active or "links" not in spec.data:
+            continue
+        context = env.context(spec)
+        for home_path, target_template in spec.data["links"].items():
+            link = env.paths.home / home_path.removeprefix("~/")
+            target = Path(render(target_template, context))
+            if spec.data.get("create_target"):
+                target.mkdir(parents=True, exist_ok=True)
+            if link.is_symlink():
+                current = os.readlink(link)
+                if current == str(target):
+                    continue
+                if not current.startswith(root) and not current.startswith(str(env.paths.goinfre_user)):
+                    report.warnings.append(f"{link}: points to {current}; not replacing (owned by someone else)")
+                    continue
+            elif link.exists():
+                report.warnings.append(f"{link}: exists and is not a symlink; left untouched")
+                continue
+            atomic_symlink(target, link)
