@@ -53,8 +53,13 @@ def save(paths: Paths, data: dict[str, Any]) -> None:
     atomic_write(_file(paths), json.dumps(data, indent=2, sort_keys=True) + "\n", mode=0o600)
 
 
+KIND_ORDER = ("npm", "uv", "python", "install", "rc", "link", "path")
+
+
 def pending(paths: Paths) -> list[Candidate]:
-    return [Candidate(**item) for item in load(paths)["pending"].values()]
+    items = [Candidate(**item) for item in load(paths)["pending"].values()]
+    rank = {kind: index for index, kind in enumerate(KIND_ORDER)}
+    return sorted(items, key=lambda c: (rank.get(c.kind, len(rank)), c.key.lower()))
 
 
 def merge(paths: Paths, found: list[Candidate]) -> list[Candidate]:
