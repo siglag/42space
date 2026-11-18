@@ -101,6 +101,7 @@ def _approve(paths: Paths, args) -> int:
             return 1
     approvals.approve(paths, args.name, content)
     print(success(f"approved {args.name}") + muted(" (stored outside the env repo; valid on every machine)"))
+    record_change(paths, f"42space: update script recipe {args.name}")  # the reviewed script goes to the repo
     return run_sync(paths, verbose=False) if paths.goinfre_available() else 0
 
 
