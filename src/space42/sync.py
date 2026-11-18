@@ -40,6 +40,7 @@ class Step:
     prefix: Path | None = None
     error: str = ""
     kept: str = ""  # version still exposed because the new one could not be installed
+    kept_spec: ToolSpec | None = None  # the recipe that produced the kept install
 
     @property
     def exposed(self) -> bool:
@@ -95,6 +96,8 @@ def write_receipt(paths: Paths, spec: ToolSpec, prefix: Path, verify: str) -> No
             "path": str(prefix),
             "installed_at": machine.now(),
             "verify": verify,
+            "spec": spec.data,  # lets a kept install be exposed exactly as it was installed
+            "script_sha": spec.script_sha,
         },
     )
 
@@ -251,6 +254,11 @@ def _clean_tmp(paths: Paths) -> None:
 
 
 # --------------------------------------------------------------- exposing ----
+def spec_for(specs: dict[str, ToolSpec], step: Step) -> ToolSpec:
+    """The recipe matching what is actually exposed for this step."""
+    return step.kept_spec or specs[step.name]
+
+
 def environment(paths: Paths, cfg: dict[str, Any], specs: dict[str, ToolSpec], steps: list[Step]) -> tuple[list[str], dict[str, str]]:
     context = paths.template_context()
     path_entries = [str(paths.bin)]
@@ -259,10 +267,9 @@ def environment(paths: Paths, cfg: dict[str, Any], specs: dict[str, ToolSpec], s
         if policy.get("enabled", True):
             path_entries += render(policy.get("path", []), context)
             variables.update(render(policy.get("env", {}), context))
-    active = {s.name for s in steps if s.exposed or s.action == "system"}
-    for name, spec in specs.items():
-        if name in active:
-            expose = spec.expose
+    for step in steps:
+        if step.exposed or step.action == "system":
+            expose = spec_for(specs, step).expose
             path_entries += render(expose.get("path", []), context)
             variables.update(render(expose.get("env", {}), context))
     user_env = load_env(paths)
@@ -279,9 +286,10 @@ def lazy_functions(env: strategies.RunEnv, specs: dict[str, ToolSpec], steps: li
     """Shell functions that source a tool's script on first call (expose.lazy)."""
     functions: dict[str, str] = {}
     for step in steps:
-        lazy = specs[step.name].expose.get("lazy")
+        spec = spec_for(specs, step)
+        lazy = spec.expose.get("lazy")
         if lazy and step.exposed:
-            context = env.context(specs[step.name]) | {"prefix": str(step.prefix)}
+            context = env.context(spec) | {"prefix": str(step.prefix)}
             functions.update(render(lazy, context))
     return functions
 
@@ -293,7 +301,7 @@ def build_bin(env: strategies.RunEnv, specs: dict[str, ToolSpec], steps: list[St
     for step in steps:
         if not step.exposed:
             continue
-        spec = specs[step.name]
+        spec = spec_for(specs, step)
         for name, target in strategies.get(spec).bins(env, spec, step.prefix).items():
             if name in owner and owner[name] != step.name:
                 report.warnings.append(f"{name}: provided by {owner[name]} and {step.name}; using {step.name}")
@@ -313,10 +321,10 @@ def build_bin(env: strategies.RunEnv, specs: dict[str, ToolSpec], steps: list[St
 
 
 def apply_links(env: strategies.RunEnv, specs: dict[str, ToolSpec], steps: list[Step], report: Report) -> None:
-    active = {s.name for s in steps if s.exposed}
     root = str(env.paths.root)
-    for name, spec in specs.items():
-        if name not in active or "links" not in spec.data:
+    for step in steps:
+        spec = spec_for(specs, step)
+        if not step.exposed or "links" not in spec.data:
             continue
         context = env.context(spec)
         for home_path, target_template in spec.data["links"].items():
@@ -436,7 +444,7 @@ def _locked_run(paths: Paths, cfg: dict[str, Any], generation: str, report: Repo
             step.action, step.error = "failed", str(caught)
         if step.action in ("offline", "failed"):
             if _keep_previous(env, spec, step):
-                env.extra_path += _bin_dirs(env, spec, step.prefix)
+                env.extra_path += _bin_dirs(env, step.kept_spec, step.prefix)
             else:
                 failed.add(step.name)
 
@@ -481,10 +489,12 @@ def _keep_previous(env: strategies.RunEnv, spec: ToolSpec, step: Step) -> bool:
     if not receipt or not receipt.get("path"):
         return False
     previous = Path(receipt["path"])
-    bins = strategies.get(spec).bins(env, spec, previous)
+    old = ToolSpec(receipt["spec"], script_sha=receipt.get("script_sha", "")) if "spec" in receipt else spec
+    bins = strategies.get(old).bins(env, old, previous)
     if not previous.is_dir() or not all(os.access(path, os.X_OK) for path in bins.values()):
         return False
     step.prefix = previous
+    step.kept_spec = old
     step.kept = receipt.get("version") or "previous install"
     return True
 
