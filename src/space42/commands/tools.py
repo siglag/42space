@@ -142,11 +142,14 @@ def cmd_gc(paths: Paths, args) -> int:
     referenced: set[str] = set()
     for spec in specs.values():
         keep.add(strategies.get(spec).prefix(env, spec).resolve())
-        checksum = spec.source.get("sha256")
-        if isinstance(checksum, dict):
-            referenced |= set(checksum.values())
-        elif checksum:
-            referenced.add(checksum)
+        previous = spec.data.get("meta", {}).get("previous", {})
+        if previous.get("version"):
+            keep.add((paths.tools / spec.name / str(previous["version"])).resolve())  # instant rollback
+        for checksum in (spec.source.get("sha256"), previous.get("sha256")):
+            if isinstance(checksum, dict):
+                referenced |= set(checksum.values())
+            elif checksum:
+                referenced.add(checksum)
     shared = {"npm-global", "uv-tools", "uv-python"}
     garbage: list[Path] = []
     for tool_dir in sorted(paths.tools.iterdir()):
