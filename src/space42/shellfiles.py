@@ -28,6 +28,7 @@ COMMANDS: dict[str, str] = {
     "remove": "stop managing a tool",
     "scan": "look for untracked changes",
     "review": "decide what to do with detected changes",
+    "journal": "show or clear recorded install commands",
     "quota": "show what fills the HOME quota",
     "relocate": "move a cache directory to goinfre",
     "gc": "delete unused versions and downloads",
