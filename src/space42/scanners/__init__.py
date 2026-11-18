@@ -8,7 +8,7 @@ from collections.abc import Callable
 from ..inbox import Candidate
 from ..manifest import ToolSpec
 from ..paths import Paths
-from . import installs, links, packages
+from . import installs, links, packages, rcfiles
 
 Scanner = Callable[[Paths, dict[str, ToolSpec]], list[Candidate]]
 
@@ -18,6 +18,7 @@ SCANNERS: dict[str, Scanner] = {
     "installs": installs.installs,
     "links": links.links,
     "path": links.path_entries,
+    "rc": rcfiles.rcfiles,
 }
 
 
