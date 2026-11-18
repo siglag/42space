@@ -53,7 +53,7 @@ def save(paths: Paths, data: dict[str, Any]) -> None:
     atomic_write(_file(paths), json.dumps(data, indent=2, sort_keys=True) + "\n", mode=0o600)
 
 
-KIND_ORDER = ("npm", "uv", "python", "install", "script", "build", "rc", "link", "path")
+KIND_ORDER = ("npm", "uv", "vscode", "python", "install", "script", "build", "rc", "link", "path")
 
 
 def pending(paths: Paths) -> list[Candidate]:

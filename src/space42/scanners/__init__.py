@@ -8,7 +8,7 @@ from collections.abc import Callable
 from ..inbox import Candidate
 from ..manifest import ToolSpec
 from ..paths import Paths
-from . import installs, journal, links, packages, rcfiles
+from . import installs, journal, links, packages, rcfiles, vscode
 
 Scanner = Callable[[Paths, dict[str, ToolSpec]], list[Candidate]]
 
@@ -16,6 +16,7 @@ SCANNERS: dict[str, Scanner] = {
     "journal": journal.commands,  # first: ingests the journal the others read
     "npm": packages.npm,
     "uv": packages.uv,
+    "vscode": vscode.extensions,
     "installs": installs.installs,
     "links": links.links,
     "path": links.path_entries,
