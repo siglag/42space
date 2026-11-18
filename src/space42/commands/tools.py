@@ -62,7 +62,8 @@ def cmd_add(paths: Paths, args) -> int:
             name = _add_package(paths, vscode.SPEC_NAME, "vscode-ext", target[7:], [], vscode.new_spec())
             message = f"42space: add vscode extension {target[7:]}"
         elif target.startswith("uv:"):
-            name = _add_package(paths, "uv-tools", "uv-tool", target[3:], [])
+            requires = ["uv"] if manifest.read_spec_data(paths, "uv") else []
+            name = _add_package(paths, "uv-tools", "uv-tool", target[3:], requires)
             message = f"42space: add uv tool {target[3:]}"
         elif re.match(r"^python@\d+\.\d+(\.\d+)?$", target):
             version = target.split("@", 1)[1]
@@ -70,6 +71,8 @@ def cmd_add(paths: Paths, args) -> int:
                 "name": "python", "kind": "runtime", "strategy": "uv-python", "versions": [],
             }
             data["versions"] = sorted(set(map(str, data["versions"])) | {version})
+            if manifest.read_spec_data(paths, "uv"):
+                data["requires"] = ["uv"]  # use the managed uv, not whatever the machine has
             manifest.save_spec(paths, data)
             name, message = "python", f"42space: add python {version}"
         else:
