@@ -296,6 +296,61 @@ class UvToolStrategy(Strategy):
         return found
 
 
+def _vscode_index(prefix: Path) -> dict[str, str]:
+    """{extension id: version} from VS Code's own extensions.json."""
+    try:
+        entries = json.loads((prefix / "extensions.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    return {e["identifier"]["id"].lower(): e.get("version", "") for e in entries if "identifier" in e}
+
+
+class VscodeExtensionStrategy(Strategy):
+    """VS Code extensions installed into goinfre; ~/.vscode/extensions links there."""
+
+    name = "vscode-ext"
+
+    def prefix(self, env: RunEnv, spec: ToolSpec) -> Path:
+        return Path(render(spec.data.get("prefix", "{tools}/vscode-extensions"), env.context(spec)))
+
+    def install(self, env: RunEnv, spec: ToolSpec) -> Path:
+        prefix = self.prefix(env, spec)
+        prefix.mkdir(parents=True, exist_ok=True)
+        missing = self._missing(env, spec, prefix)
+        if not missing:
+            return prefix
+        if offline_forced():
+            raise OfflineError("offline: extensions come from the marketplace")
+        code = env.which("code") or env.which("codium")
+        if code is None:
+            raise RuntimeError("VS Code CLI (code) not found in PATH")
+        for extension in missing:
+            env.run([code, "--extensions-dir", str(prefix), "--install-extension", extension, "--force"])
+        return prefix
+
+    def _missing(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> list[str]:
+        installed = _vscode_index(prefix)
+        locked = {k.lower(): v for k, v in lockfile.get(env.paths, spec.name).items()}
+        missing = []
+        for extension in spec.packages:
+            name = _package_name(extension).lower()
+            pinned = locked.get(name) if _unpinned(extension) else None
+            if name not in installed or (pinned and installed[name] != pinned):
+                missing.append(f"{extension}@{pinned}" if pinned else extension)
+        return missing
+
+    def check(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> bool:
+        return prefix.is_dir() and not self._missing(env, spec, prefix)
+
+    def resolved(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> dict[str, str]:
+        installed = _vscode_index(prefix)
+        names = {_package_name(p).lower(): _package_name(p) for p in spec.packages}
+        return {names[k]: v for k, v in installed.items() if k in names and v}
+
+    def bins(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> dict[str, Path]:
+        return {}
+
+
 class UvPythonStrategy(Strategy):
     name = "uv-python"
 
@@ -407,6 +462,7 @@ STRATEGY_TABLE: dict[str, Strategy] = {
         EnvStrategy(),
         LinkStrategy(),
         ScriptStrategy(),
+        VscodeExtensionStrategy(),
     )
 }
 

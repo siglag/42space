@@ -447,7 +447,7 @@ def _locked_run(paths: Paths, cfg: dict[str, Any], generation: str, report: Repo
     return EXIT_OK
 
 
-PACKAGE_STRATEGIES = ("npm-global", "uv-tool")
+PACKAGE_STRATEGIES = tuple(manifest.PACKAGE_STRATEGIES)
 
 
 def _record_lock(env: strategies.RunEnv, specs: dict[str, ToolSpec], steps: list[Step]) -> bool:
