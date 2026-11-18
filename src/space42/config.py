@@ -22,6 +22,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "retry_minutes": 10,
     },
     "remote": {"auto_commit": True, "auto_push": False},
+    # Background change detection (started from the shell at most this often).
+    "observe": {"background_scan": True, "scan_interval_h": 6},
     # Cache/prefix policies: keep bulky, regenerable data in goinfre.
     "policies": {
         "npm": {
@@ -64,6 +66,10 @@ schema = 2
 #   "notify"     only print a one-line hint
 #   "off"        do nothing
 on_login = "background"
+
+[observe]
+# background_scan = true   # look for untracked changes in the background
+# scan_interval_h = 6
 
 # [policies.xdg-cache]
 # enabled = true          # move ~/.cache to goinfre for shells (big HOME saver)
