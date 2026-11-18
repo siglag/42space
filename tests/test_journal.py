@@ -7,6 +7,8 @@ import unittest
 from helpers import Sandbox
 
 from space42 import journal
+from space42.scanners import installs
+from space42.scanners import journal as journal_scanner
 
 
 def write_raw(paths, *commands: tuple[int, str, str]) -> None:
@@ -54,3 +56,36 @@ class IngestTest(Sandbox):
         journal.ingest(self.paths)
         self.assertLessEqual(journal.log_file(self.paths).stat().st_size, journal.MAX_BYTES)
         self.assertTrue(journal.entries(self.paths))
+
+
+class CorrelationTest(Sandbox):
+    def make_install(self, name: str) -> None:
+        exe = self.goinfre / name / "bin" / "tool"
+        exe.parent.mkdir(parents=True)
+        exe.write_text("#!/bin/sh\n")
+        exe.chmod(0o755)
+
+    def test_download_drafts_add_url(self) -> None:
+        self.make_install("zig-linux-x86_64-0.13.0")
+        url = "https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz"
+        write_raw(self.paths, (0, str(self.goinfre), f"curl -LO {url}"))
+        journal.ingest(self.paths)
+        (candidate,) = installs.installs(self.paths, {})
+        self.assertEqual(candidate.action, {"type": "add_url", "name": "zig", "version": "0.13.0", "url": url})
+
+    def test_failed_download_is_not_evidence(self) -> None:
+        self.make_install("zig-linux-x86_64-0.13.0")
+        write_raw(self.paths, (6, "/", "curl -LO https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz"))
+        journal.ingest(self.paths)
+        (candidate,) = installs.installs(self.paths, {})
+        self.assertFalse(candidate.automatic)
+
+    def test_piped_installer_and_source_build(self) -> None:
+        write_raw(
+            self.paths,
+            (0, "/tmp", "curl -fsSL https://get.example.sh | sh"),
+            (0, "/goinfre/u/src/tool", "./configure --prefix=/goinfre/u/tool && make install"),
+            (1, "/tmp", "curl https://bad.example | bash"),
+        )
+        kinds = sorted(c.kind for c in journal_scanner.commands(self.paths, {}))
+        self.assertEqual(kinds, ["build", "script"])
