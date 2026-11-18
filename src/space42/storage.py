@@ -6,9 +6,11 @@ because goinfre content does not follow you to the next machine."""
 
 from __future__ import annotations
 
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import manifest
 from .fsutil import dir_size
 from .paths import Paths
 
@@ -64,3 +66,55 @@ def top_level(paths: Paths, limit: int) -> list[Entry]:
         if not child.is_symlink()
     ]
     return sorted(entries, key=lambda entry: entry.size, reverse=True)[:limit]
+
+
+# ------------------------------------------------------------- relocate ----
+class RelocateError(ValueError):
+    pass
+
+
+def relocate(paths: Paths, target: Path, kind: str, accept_loss: bool = False, drop: bool = False) -> Path:
+    """Move a HOME directory into goinfre, leave a symlink, and record it so
+    every machine recreates the link target."""
+    target = Path(target).expanduser().absolute()
+    if target == paths.home or not target.is_relative_to(paths.home):
+        raise RelocateError(f"{target} is not inside {paths.home}")
+    if target.is_symlink():
+        raise RelocateError(f"{target} is already a symlink")
+    if not target.is_dir():
+        raise RelocateError(f"{target} is not a directory")
+    if kind not in (CACHE, "data"):
+        raise RelocateError("--class must be 'cache' or 'data'")
+    if kind == "data" and not accept_loss:
+        raise RelocateError(
+            "data moved to goinfre does NOT follow you to other machines and is lost if goinfre is wiped; "
+            "pass --accept-loss if that is really fine"
+        )
+    if drop and kind != CACHE:
+        raise RelocateError("--drop is only allowed for caches")
+    if not paths.goinfre_available():
+        raise RelocateError(f"{paths.goinfre_user} is not available")
+
+    relative = target.relative_to(paths.home).as_posix()
+    slug = relative.replace("/", "__")
+    destination = paths.root / "relocated" / slug
+    destination.mkdir(parents=True, exist_ok=True)
+    for child in list(target.iterdir()):
+        moved = destination / child.name
+        if drop or moved.exists():
+            shutil.rmtree(child) if child.is_dir() and not child.is_symlink() else child.unlink()
+        else:
+            shutil.move(str(child), str(moved))
+    target.rmdir()
+    target.symlink_to(destination)
+
+    data = manifest.read_spec_data(paths, "relocations") or {
+        "name": "relocations",
+        "kind": "relocation",
+        "strategy": "link",
+        "create_target": True,
+        "links": {},
+    }
+    data["links"][f"~/{relative}"] = f"{{root}}/relocated/{slug}"
+    manifest.save_spec(paths, data)
+    return destination
