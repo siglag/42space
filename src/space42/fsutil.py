@@ -102,3 +102,101 @@ def sha256_file(path: Path) -> str:
 
 def sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
+
+
+# -------------------------------------------------------------- downloads --
+def offline_forced() -> bool:
+    return os.environ.get("SPACE42_OFFLINE", "") not in ("", "0")
+
+
+def _check_url(url: str) -> None:
+    scheme = urllib.parse.urlparse(url).scheme
+    if scheme == "https":
+        return
+    if scheme == "http" and os.environ.get("SPACE42_ALLOW_HTTP") == "1":
+        return
+    raise RuntimeError(f"refusing non-HTTPS url: {url}")
+
+
+def _is_offline(error: BaseException) -> bool:
+    reason = getattr(error, "reason", error)
+    if isinstance(reason, socket.gaierror):
+        return True
+    return isinstance(reason, OSError) and reason.errno in (errno.ENETUNREACH, errno.EHOSTUNREACH)
+
+
+def _fetch(url: str, part: Path, timeout: float) -> None:
+    start = part.stat().st_size if part.exists() else 0
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    if start:
+        request.add_header("Range", f"bytes={start}-")
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        if start and response.status != 206:
+            start = 0  # server ignored the range request: restart
+        with open(part, "ab" if start else "wb") as handle:
+            shutil.copyfileobj(response, handle, 1 << 20)
+
+
+def fetch_text(url: str, timeout: float = 30) -> str:
+    _check_url(url)
+    if offline_forced():
+        raise OfflineError(f"offline: cannot fetch {url}")
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return response.read().decode()
+    except urllib.error.URLError as caught:
+        if _is_offline(caught):
+            raise OfflineError(f"offline: cannot fetch {url}") from caught
+        raise RuntimeError(f"fetch failed: {url}: {caught}") from caught
+
+
+def download(
+    url: str,
+    downloads: Path,
+    expected_sha256: str | None = None,
+    retries: int = 3,
+    timeout: float = 30,
+) -> Path:
+    """Download into the content-addressed cache; resumes partial files and
+    verifies the checksum. Returns the path of the verified file."""
+    _check_url(url)
+    downloads.mkdir(parents=True, exist_ok=True)
+    if expected_sha256:
+        cached = downloads / expected_sha256
+        if cached.exists() and sha256_file(cached) == expected_sha256:
+            return cached
+    if offline_forced():
+        raise OfflineError(f"offline: cannot fetch {url}")
+
+    part = downloads / (sha256_text(url)[:24] + ".part")
+    last_error: BaseException | None = None
+    for attempt in range(retries):
+        try:
+            _fetch(url, part, timeout)
+            break
+        except urllib.error.HTTPError as caught:
+            if caught.code == 416:
+                part.unlink(missing_ok=True)
+            elif 400 <= caught.code < 500:
+                raise RuntimeError(f"download failed ({caught.code}): {url}") from caught
+            last_error = caught
+        except (urllib.error.URLError, OSError, TimeoutError) as caught:
+            if _is_offline(caught):
+                raise OfflineError(f"offline: cannot fetch {url}") from caught
+            last_error = caught
+        time.sleep(min(2**attempt, 5) if attempt + 1 < retries else 0)
+    else:
+        raise RuntimeError(f"download failed: {url}: {last_error}")
+
+    digest = sha256_file(part)
+    if expected_sha256 and digest != expected_sha256:
+        quarantine = downloads / "quarantine"
+        quarantine.mkdir(exist_ok=True)
+        os.replace(part, quarantine / f"{digest}.bad")
+        raise ChecksumError(
+            f"checksum mismatch for {url}\n  expected {expected_sha256}\n  got      {digest}"
+        )
+    final = downloads / digest
+    os.replace(part, final)
+    return final
