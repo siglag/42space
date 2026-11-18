@@ -18,7 +18,7 @@ def ensure_initialized(paths: Paths) -> None:
         atomic_write(paths.config_file, CONFIG_TEMPLATE)
     gitsync.ensure_repo(paths)
     cfg = load_config(paths)
-    shellfiles.write_shell_files(paths, cfg["restore"].get("on_login", "background"))
+    shellfiles.write_shell_files(paths, cfg)
     manifest.write_generation(paths)
     if paths.goinfre_available():
         paths.ensure_layout()
