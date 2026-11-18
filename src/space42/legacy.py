@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .fsutil import atomic_write
 from .paths import Paths
+from .scanners.packages import node_modules, npm_prefixes
 from .shellfiles import BLOCK_END, BLOCK_START, diff
 
 MIGRATED = "# 42space-migrated: "
@@ -61,23 +62,9 @@ def _outside_block_lines(text: str) -> list[tuple[int, str]]:
 
 
 def _legacy_npm_packages(paths: Paths) -> dict[str, list[str]]:
-    found: dict[str, list[str]] = {}
-    for entry in os.environ.get("PATH", "").split(os.pathsep):
-        bin_dir = Path(entry)
-        if not str(bin_dir).startswith(str(paths.goinfre_user)) or str(bin_dir).startswith(str(paths.root) + "/"):
-            continue
-        modules = bin_dir.parent / "lib" / "node_modules"
-        if not modules.is_dir():
-            continue
-        names: list[str] = []
-        for child in sorted(modules.iterdir()):
-            if child.name.startswith("@") and child.is_dir():
-                names += [f"{child.name}/{sub.name}" for sub in sorted(child.iterdir())]
-            elif not child.name.startswith(".") and child.name not in ("npm", "corepack"):
-                names.append(child.name)
-        if names:
-            found[str(bin_dir.parent)] = names
-    return found
+    managed = paths.tools / "npm-global"
+    found = {str(prefix): node_modules(prefix) for prefix in npm_prefixes(paths) if prefix != managed}
+    return {prefix: names for prefix, names in found.items() if names}
 
 
 def plan_migration(paths: Paths) -> MigrationPlan:
