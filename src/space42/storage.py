@@ -25,7 +25,7 @@ RULES: list[tuple[str, str, str]] = [
     (".config/*/Code Cache", CACHE, "app cache: relocate it"),
     (".config/*/GPUCache", CACHE, "app cache: relocate it"),
     (".npm/_cacache", CACHE, "npm cache: 42space already points npm at goinfre; safe to delete"),
-    (".vscode/extensions", REINSTALLABLE, "reinstall from `code --list-extensions` instead of storing"),
+    (".vscode/extensions", REINSTALLABLE, "`42space scan` then `review`: moves them to goinfre and tracks them"),
     (".local/share/uv/tools", REINSTALLABLE, "uv tools in HOME: `42space scan` offers to manage them"),
 ]
 LARGE_BINARY = 20 * 2**20
