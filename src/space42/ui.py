@@ -59,6 +59,8 @@ def print_report(report: syncmod.Report, verbose: bool = True) -> None:
         if not verbose and step.action == "skip":
             continue
         detail = step.error or words.get(step.action, step.reason)
+        if step.kept:
+            detail += f" (still using {step.kept})"
         print(f"  {symbols.get(step.action, '?')} {step.name:16} {muted(detail)}")
     for message in report.warnings:
         print(f"  {warning('!')} {message}")

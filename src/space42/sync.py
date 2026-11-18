@@ -35,10 +35,15 @@ EXIT_OK, EXIT_ERROR, EXIT_PARTIAL, EXIT_OFFLINE = 0, 1, 10, 20
 @dataclass
 class Step:
     name: str
-    action: str  # skip | install | repair | system | unsupported | failed | blocked | offline
+    action: str  # skip | install | repair | system | unsupported | failed | blocked | offline | approval
     reason: str = ""
     prefix: Path | None = None
     error: str = ""
+    kept: str = ""  # version still exposed because the new one could not be installed
+
+    @property
+    def exposed(self) -> bool:
+        return self.prefix is not None and (self.action in ("skip", "install", "repair") or bool(self.kept))
 
 
 @dataclass
@@ -254,7 +259,7 @@ def environment(paths: Paths, cfg: dict[str, Any], specs: dict[str, ToolSpec], s
         if policy.get("enabled", True):
             path_entries += render(policy.get("path", []), context)
             variables.update(render(policy.get("env", {}), context))
-    active = {s.name for s in steps if s.action in ("skip", "install", "repair", "system")}
+    active = {s.name for s in steps if s.exposed or s.action == "system"}
     for name, spec in specs.items():
         if name in active:
             expose = spec.expose
@@ -275,7 +280,7 @@ def build_bin(env: strategies.RunEnv, specs: dict[str, ToolSpec], steps: list[St
     links: dict[str, Path] = {}
     owner: dict[str, str] = {}
     for step in steps:
-        if step.action not in ("skip", "install", "repair") or step.prefix is None:
+        if not step.exposed:
             continue
         spec = specs[step.name]
         for name, target in strategies.get(spec).bins(env, spec, step.prefix).items():
@@ -297,7 +302,7 @@ def build_bin(env: strategies.RunEnv, specs: dict[str, ToolSpec], steps: list[St
 
 
 def apply_links(env: strategies.RunEnv, specs: dict[str, ToolSpec], steps: list[Step], report: Report) -> None:
-    active = {s.name for s in steps if s.action in ("skip", "install", "repair")}
+    active = {s.name for s in steps if s.exposed}
     root = str(env.paths.root)
     for name, spec in specs.items():
         if name not in active or "links" not in spec.data:
@@ -402,8 +407,8 @@ def _locked_run(paths: Paths, cfg: dict[str, Any], generation: str, report: Repo
             step.action, step.error = "blocked", f"requires {', '.join(broken)}"
             failed.add(step.name)
             continue
-        if step.action == "approval":
-            failed.add(step.name)  # dependents wait for the approval too
+        if step.action == "approval" and not _keep_previous(env, spec, step):
+            failed.add(step.name)  # nothing usable yet: dependents wait for the approval too
         if step.action not in ("install", "repair"):
             if step.action == "skip" and step.prefix is not None:
                 env.extra_path += _bin_dirs(env, spec, step.prefix)
@@ -416,10 +421,13 @@ def _locked_run(paths: Paths, cfg: dict[str, Any], generation: str, report: Repo
             env.extra_path += _bin_dirs(env, spec, step.prefix)
         except OfflineError as caught:
             step.action, step.error = "offline", str(caught)
-            failed.add(step.name)
         except (ChecksumError, RuntimeError, OSError, manifest.ManifestError) as caught:
             step.action, step.error = "failed", str(caught)
-            failed.add(step.name)
+        if step.action in ("offline", "failed"):
+            if _keep_previous(env, spec, step):
+                env.extra_path += _bin_dirs(env, spec, step.prefix)
+            else:
+                failed.add(step.name)
 
     paths_list, variables = environment(paths, cfg, specs, steps)
     build_bin(env, specs, steps, report)
@@ -433,6 +441,21 @@ def _locked_run(paths: Paths, cfg: dict[str, Any], generation: str, report: Repo
         return EXIT_OFFLINE
     atomic_write(paths.applied, generation + "\n")
     return EXIT_OK
+
+
+def _keep_previous(env: strategies.RunEnv, spec: ToolSpec, step: Step) -> bool:
+    """Fall back to the last good install when the wanted one is unavailable,
+    so a failed upgrade or an unapproved script edit never empties PATH."""
+    receipt = read_receipt(env.paths, spec.name)
+    if not receipt or not receipt.get("path"):
+        return False
+    previous = Path(receipt["path"])
+    bins = strategies.get(spec).bins(env, spec, previous)
+    if not previous.is_dir() or not all(os.access(path, os.X_OK) for path in bins.values()):
+        return False
+    step.prefix = previous
+    step.kept = receipt.get("version") or "previous install"
+    return True
 
 
 def _bin_dirs(env: strategies.RunEnv, spec: ToolSpec, prefix: Path | None) -> list[str]:
