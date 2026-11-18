@@ -331,7 +331,7 @@ def run(
         return EXIT_ERROR, report
     paths.ensure_layout()
     generation = manifest.write_generation(paths)
-    shellfiles.write_shell_files(paths, cfg["restore"].get("on_login", "background"))
+    shellfiles.write_shell_files(paths, cfg)
 
     if auto and paths.last_auto.exists():
         age = time.time() - paths.last_auto.stat().st_mtime

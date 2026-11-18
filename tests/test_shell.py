@@ -28,7 +28,7 @@ class ShellTest(Sandbox):
 
     def prepare(self, mode: str = "background") -> None:
         ensure_initialized(self.paths)
-        shellfiles.write_shell_files(self.paths, mode)
+        shellfiles.write_shell_files(self.paths, {"restore": {"on_login": mode}, "observe": {"background_scan": False}})
 
     def test_fast_path_is_silent_and_sets_path(self) -> None:
         self.prepare()

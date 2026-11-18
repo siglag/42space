@@ -162,12 +162,25 @@ _S42_LOADED=1
 _s42_h="${SPACE42_HOME:-$HOME}"
 _s42_r="${SPACE42_GOINFRE:-/goinfre/${USER}}/42space"
 _s42_s="$_s42_h/.local/share/42space/shell"
+_s42_notice() {
+  if [ -f "$_s42_r/.notice" ]; then
+    while IFS= read -r _s42_line; do printf '%s\n' "$_s42_line" >&2; done < "$_s42_r/.notice"
+    command rm -f "$_s42_r/.notice"
+  fi
+}
 _s42_gh=""; _s42_gm=""
 [ -r "$_s42_h/.config/42space/.generation" ] && read -r _s42_gh < "$_s42_h/.config/42space/.generation"
 [ -r "$_s42_r/.applied" ] && read -r _s42_gm < "$_s42_r/.applied"
 [ -r "$_s42_r/env.sh" ] && . "$_s42_r/env.sh"
+_s42_notice
 if [ -n "$_s42_gh" ] && [ "$_s42_gh" != "$_s42_gm" ] && [ -r "$_s42_s/stale.sh" ]; then
   . "$_s42_s/stale.sh"
+elif [ -r "$_s42_s/next_scan" ] && [ -x "$_s42_h/.local/bin/42space" ]; then
+  [ -n "${ZSH_VERSION:-}" ] && zmodload -F zsh/datetime p:EPOCHSECONDS 2>/dev/null
+  read -r _s42_ns < "$_s42_s/next_scan"
+  if [ -n "${EPOCHSECONDS:-}" ] && [ "$EPOCHSECONDS" -ge "${_s42_ns:-0}" ] 2>/dev/null; then
+    ( "$_s42_h/.local/bin/42space" scan --background </dev/null >/dev/null 2>&1 & )
+  fi
 fi
 if [ -n "${ZSH_VERSION:-}" ]; then
   [ -r "$_s42_s/completion.zsh" ] && . "$_s42_s/completion.zsh"
@@ -180,12 +193,6 @@ fi
 STALE_SH = r"""# 42space: this machine is behind the persistent manifest (generated).
 _s42_mode=background
 [ -r "$_s42_s/login_mode" ] && read -r _s42_mode < "$_s42_s/login_mode"
-_s42_notice() {
-  if [ -f "$_s42_r/.notice" ]; then
-    while IFS= read -r _s42_line; do printf '%s\n' "$_s42_line" >&2; done < "$_s42_r/.notice"
-    command rm -f "$_s42_r/.notice"
-  fi
-}
 case "$_s42_mode" in
   off) ;;
   notify)
@@ -249,7 +256,13 @@ def completion_zsh() -> str:
     )
 
 
-def write_shell_files(paths: Paths, login_mode: str) -> None:
+def write_shell_files(paths: Paths, cfg: dict) -> None:
+    login_mode = cfg["restore"].get("on_login", "background")
+    next_scan = paths.shell_dir / "next_scan"
+    if not cfg["observe"].get("background_scan", True):
+        next_scan.unlink(missing_ok=True)
+    elif not next_scan.exists():
+        atomic_write(next_scan, "0\n")  # first shell starts a scan
     files = {
         "init.sh": INIT_SH,
         "stale.sh": STALE_SH,
