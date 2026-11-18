@@ -35,7 +35,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
             },
             "path": ["{tools}/npm-global/bin"],
         },
-        "pnpm": {"enabled": True, "env": {"npm_config_store_dir": "{cache}/pnpm-store"}},
+        # pnpm >= 10 reads pnpm_config_*, older releases npm_config_*.
+        "pnpm": {
+            "enabled": True,
+            "env": {"pnpm_config_store_dir": "{cache}/pnpm-store", "npm_config_store_dir": "{cache}/pnpm-store"},
+        },
         "corepack": {"enabled": True, "env": {"COREPACK_HOME": "{cache}/corepack"}},
         "uv": {
             "enabled": True,
