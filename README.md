@@ -111,6 +111,35 @@ approval. Approvals live in `~/.local/state/42space`, outside the git-synced
 repo, so a pulled commit can never approve itself. One approval covers all your
 42 machines. Scripts that call `sudo`/`su`/`pkexec` are refused.
 
+#### Example: nvm without `curl | bash`
+
+nvm's installer writes to `~/.nvm` and edits your rc files. As a recipe it
+lives in goinfre instead, and it costs nothing at shell startup because
+`expose.lazy` defines a stub that loads `nvm.sh` on first use:
+
+```toml
+# ~/.config/42space/tools.d/nvm.toml
+name = "nvm"
+version = "0.41.0"
+strategy = "script"
+script = "scripts/nvm.sh"
+
+[expose.lazy]
+nvm = "{prefix}/load.sh"
+
+[expose.env]
+NVM_DIR = "{cache}/nvm"
+```
+
+```sh
+# ~/.config/42space/scripts/nvm.sh
+git clone --quiet --depth 1 --branch "v$VERSION" https://github.com/nvm-sh/nvm.git "$WORK/nvm"
+cp -R "$WORK/nvm/." "$PREFIX/" && rm -rf "$PREFIX/.git"
+mkdir -p "$CACHE/nvm"
+# nvm refuses to run with a global npm prefix; drop it only in shells that use nvm
+printf 'unset NPM_CONFIG_PREFIX npm_config_prefix\n. "%s/nvm.sh"\n' "$PREFIX" > "$PREFIX/load.sh"
+```
+
 ## HOME quota
 
 ```bash
