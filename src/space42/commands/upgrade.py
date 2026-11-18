@@ -67,3 +67,22 @@ def cmd_upgrade(paths: Paths, args) -> int:
         return 0
     record_change(paths, "42space: upgrade " + ", ".join(changes))
     return run_sync(paths, verbose=False)
+
+
+def cmd_rollback(paths: Paths, args) -> int:
+    ensure_initialized(paths)
+    data = manifest.read_spec_data(paths, args.tool)
+    if data is None:
+        return fail(f"{args.tool} is not managed")
+    if data.get("strategy") not in VERSIONED:
+        return fail("rollback works for downloaded tools; package sets and scripts are versioned in the env repo's git history")
+    previous = data.get("meta", {}).get("previous")
+    if not previous:
+        return fail(f"no previous version recorded for {args.tool}")
+    current = {"version": str(data["version"]), "sha256": data["source"].get("sha256", {})}
+    data["version"], data["source"]["sha256"] = previous["version"], previous["sha256"]
+    data["meta"]["previous"] = current  # rolling back twice returns to where you were
+    manifest.save_spec(paths, data)
+    print(f"{success('rolled back')} {args.tool} {current['version']} → {previous['version']}")
+    record_change(paths, f"42space: rollback {args.tool} to {previous['version']}")
+    return run_sync(paths, verbose=False)
