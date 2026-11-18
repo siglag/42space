@@ -10,6 +10,7 @@ from .commands.environment import cmd_env, cmd_path
 from .commands.review import cmd_review, cmd_scan
 from .commands.setup import cmd_disable, cmd_enable, cmd_migrate, cmd_remote, cmd_shell
 from .commands.state import cmd_doctor, cmd_init, cmd_status, cmd_sync
+from .commands.storage import cmd_quota, cmd_relocate
 from .commands.tools import cmd_add, cmd_gc, cmd_remove
 from .paths import Paths
 from .ui import fail
@@ -51,6 +52,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--list", action="store_true", help="only list candidates")
     p.add_argument("--yes", action="store_true", help="accept every candidate that has an automatic fix")
 
+    p = sub.add_parser("quota", help=helps["quota"])
+    p.add_argument("--top", type=int, default=0, metavar="N", help="also list the N largest HOME entries")
+
+    p = sub.add_parser("relocate", help=helps["relocate"])
+    p.add_argument("path", help="directory inside HOME")
+    p.add_argument("--class", dest="kind", required=True, choices=("cache", "data"))
+    p.add_argument("--accept-loss", action="store_true", help="required for --class data")
+    p.add_argument("--drop", action="store_true", help="delete cache contents instead of moving them")
+
     p = sub.add_parser("remove", help=helps["remove"])
     p.add_argument("tool")
 
@@ -87,6 +97,8 @@ HANDLERS = {
     "doctor": cmd_doctor,
     "add": cmd_add,
     "remove": cmd_remove,
+    "quota": cmd_quota,
+    "relocate": cmd_relocate,
     "scan": cmd_scan,
     "review": cmd_review,
     "gc": cmd_gc,
