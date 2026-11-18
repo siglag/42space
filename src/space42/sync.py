@@ -275,6 +275,17 @@ def environment(paths: Paths, cfg: dict[str, Any], specs: dict[str, ToolSpec], s
     return unique, variables
 
 
+def lazy_functions(env: strategies.RunEnv, specs: dict[str, ToolSpec], steps: list[Step]) -> dict[str, str]:
+    """Shell functions that source a tool's script on first call (expose.lazy)."""
+    functions: dict[str, str] = {}
+    for step in steps:
+        lazy = specs[step.name].expose.get("lazy")
+        if lazy and step.exposed:
+            context = env.context(specs[step.name]) | {"prefix": str(step.prefix)}
+            functions.update(render(lazy, context))
+    return functions
+
+
 def build_bin(env: strategies.RunEnv, specs: dict[str, ToolSpec], steps: list[Step], report: Report) -> None:
     paths = env.paths
     links: dict[str, Path] = {}
@@ -437,7 +448,7 @@ def _locked_run(paths: Paths, cfg: dict[str, Any], generation: str, report: Repo
     build_bin(env, specs, steps, report)
     apply_links(env, specs, steps, report)
     shellfiles.write_targets(paths, relocation_targets(env, specs))
-    atomic_write(paths.env_sh, shellfiles.render_env_sh(paths_list, variables))
+    atomic_write(paths.env_sh, shellfiles.render_env_sh(paths_list, variables, lazy_functions(env, specs, steps)))
 
     if report.failed:
         return EXIT_PARTIAL
