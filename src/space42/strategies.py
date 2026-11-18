@@ -225,6 +225,20 @@ class NpmGlobalStrategy(Strategy):
         return _executables(prefix / "bin")
 
 
+def _normalize(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _uv_version(prefix: Path, name: str) -> str | None:
+    """Version from the tool venv's dist-info (no subprocess)."""
+    wanted = _normalize(name)
+    for dist in (prefix / "tools" / wanted).glob("lib/python*/site-packages/*.dist-info"):
+        project, _, version = dist.name[: -len(".dist-info")].rpartition("-")
+        if _normalize(project) == wanted:
+            return version
+    return None
+
+
 class UvToolStrategy(Strategy):
     name = "uv-tool"
 
@@ -249,13 +263,28 @@ class UvToolStrategy(Strategy):
         uv = env.which("uv")
         if uv is None:
             raise RuntimeError("uv not found in PATH")
+        locked = lockfile.get(env.paths, spec.name)
         for package in spec.packages:
-            env.run([uv, "tool", "install", "--quiet", package], self._env(env, prefix))
+            if _unpinned(package) and package in locked:
+                args = [f"{package}=={locked[package]}"]
+            else:
+                args = ["--upgrade", package] if _unpinned(package) else [package]
+            env.run([uv, "tool", "install", "--quiet", *args], self._env(env, prefix))
         return prefix
 
     def check(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> bool:
-        tools = prefix / "tools"
-        return all((tools / _package_name(p).lower().replace("_", "-")).exists() for p in spec.packages)
+        locked = lockfile.get(env.paths, spec.name)
+        for package in spec.packages:
+            name = _package_name(package)
+            if not (prefix / "tools" / _normalize(name)).exists():
+                return False
+            if _unpinned(package) and package in locked and _uv_version(prefix, name) != locked[package]:
+                return False
+        return True
+
+    def resolved(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> dict[str, str]:
+        names = [_package_name(p) for p in spec.packages]
+        return {name: version for name in names if (version := _uv_version(prefix, name))}
 
     def bins(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> dict[str, Path]:
         found: dict[str, Path] = {}
