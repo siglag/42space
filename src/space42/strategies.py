@@ -155,3 +155,121 @@ class BinaryStrategy(ArchiveStrategy):
             name = self._binary_name(env, spec)
             found[name] = prefix / name
         return found
+
+
+def _package_name(spec_string: str) -> str:
+    """'@scope/pkg@1.2' -> '@scope/pkg', 'ruff==0.6' -> 'ruff'."""
+    if spec_string.startswith("@"):
+        scope, _, rest = spec_string[1:].partition("/")
+        return "@" + scope + "/" + rest.split("@", 1)[0]
+    return re.split(r"[@=<>~!\[ ]", spec_string, maxsplit=1)[0]
+
+
+class NpmGlobalStrategy(Strategy):
+    name = "npm-global"
+
+    def prefix(self, env: RunEnv, spec: ToolSpec) -> Path:
+        return Path(render(spec.data.get("prefix", "{tools}/npm-global"), env.context(spec)))
+
+    def install(self, env: RunEnv, spec: ToolSpec) -> Path:
+        prefix = self.prefix(env, spec)
+        if not spec.packages:
+            prefix.mkdir(parents=True, exist_ok=True)
+            return prefix
+        if offline_forced():
+            raise OfflineError("offline: npm needs the network")
+        npm = env.which("npm")
+        if npm is None:
+            raise RuntimeError("npm not found; add node first (42space add node@<version>)")
+        env.run(
+            [npm, "install", "--global", "--prefix", str(prefix), "--no-fund", "--no-audit", *spec.packages],
+            {"NPM_CONFIG_CACHE": str(env.paths.cache / "npm")},
+        )
+        return prefix
+
+    def check(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> bool:
+        modules = prefix / "lib" / "node_modules"
+        return prefix.is_dir() and all((modules / _package_name(p)).exists() for p in spec.packages)
+
+    def bins(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> dict[str, Path]:
+        return _executables(prefix / "bin")
+
+
+class UvToolStrategy(Strategy):
+    name = "uv-tool"
+
+    def prefix(self, env: RunEnv, spec: ToolSpec) -> Path:
+        return Path(render(spec.data.get("prefix", "{tools}/uv-tools"), env.context(spec)))
+
+    def _env(self, env: RunEnv, prefix: Path) -> dict[str, str]:
+        return {
+            "UV_TOOL_DIR": str(prefix / "tools"),
+            "UV_TOOL_BIN_DIR": str(prefix / "bin"),
+            "UV_CACHE_DIR": str(env.paths.cache / "uv"),
+            "UV_PYTHON_INSTALL_DIR": str(env.paths.tools / "uv-python"),
+        }
+
+    def install(self, env: RunEnv, spec: ToolSpec) -> Path:
+        prefix = self.prefix(env, spec)
+        prefix.mkdir(parents=True, exist_ok=True)
+        if not spec.packages:
+            return prefix
+        if offline_forced():
+            raise OfflineError("offline: uv needs the network")
+        uv = env.which("uv")
+        if uv is None:
+            raise RuntimeError("uv not found in PATH")
+        for package in spec.packages:
+            env.run([uv, "tool", "install", "--quiet", package], self._env(env, prefix))
+        return prefix
+
+    def check(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> bool:
+        tools = prefix / "tools"
+        return all((tools / _package_name(p).lower().replace("_", "-")).exists() for p in spec.packages)
+
+    def bins(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> dict[str, Path]:
+        found: dict[str, Path] = {}
+        bin_dir = prefix / "bin"
+        if bin_dir.is_dir():
+            for entry in sorted(bin_dir.iterdir()):
+                if os.access(entry, os.X_OK):
+                    found[entry.name] = entry
+        return found
+
+
+class UvPythonStrategy(Strategy):
+    name = "uv-python"
+
+    def _versions(self, spec: ToolSpec) -> list[str]:
+        versions = spec.data.get("versions") or [spec.version]
+        return [str(v) for v in versions]
+
+    def prefix(self, env: RunEnv, spec: ToolSpec) -> Path:
+        return Path(render(spec.data.get("prefix", "{tools}/uv-python"), env.context(spec)))
+
+    def install(self, env: RunEnv, spec: ToolSpec) -> Path:
+        prefix = self.prefix(env, spec)
+        prefix.mkdir(parents=True, exist_ok=True)
+        if offline_forced():
+            raise OfflineError("offline: uv needs the network")
+        uv = env.which("uv")
+        if uv is None:
+            raise RuntimeError("uv not found in PATH")
+        env.run(
+            [uv, "python", "install", *self._versions(spec)],
+            {"UV_PYTHON_INSTALL_DIR": str(prefix), "UV_CACHE_DIR": str(env.paths.cache / "uv")},
+        )
+        return prefix
+
+    def bins(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> dict[str, Path]:
+        found: dict[str, Path] = {}
+        for version in self._versions(spec):
+            minor = ".".join(version.split(".")[:2])
+            candidates = sorted(prefix.glob(f"cpython-{version}*/bin/python{minor}"))
+            real = [c for c in candidates if not c.parent.parent.is_symlink()] or candidates
+            if real:
+                found[f"python{minor}"] = real[-1]
+        return found
+
+    def check(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> bool:
+        return len(self.bins(env, spec, prefix)) == len(self._versions(spec))
