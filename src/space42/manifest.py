@@ -15,9 +15,9 @@ from .fsutil import atomic_write, sha256_text
 from .paths import Paths
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
-STRATEGIES = {"archive", "binary", "npm-global", "uv-tool", "uv-python", "env", "link", "script"}
+STRATEGIES = {"archive", "binary", "npm-global", "uv-tool", "uv-python", "env", "link", "script", "vscode-ext"}
 SCRIPT_PATH = re.compile(r"^scripts/[A-Za-z0-9._-]+\.sh$")
-PACKAGE_STRATEGIES = {"npm-global", "uv-tool"}
+PACKAGE_STRATEGIES = {"npm-global", "uv-tool", "vscode-ext"}
 FORBIDDEN = re.compile(r"(^|[\s;&|(`])(sudo|su|pkexec|doas)(\s|$)")
 
 
