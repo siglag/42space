@@ -8,13 +8,14 @@ from collections.abc import Callable
 from ..inbox import Candidate
 from ..manifest import ToolSpec
 from ..paths import Paths
-from . import packages
+from . import installs, packages
 
 Scanner = Callable[[Paths, dict[str, ToolSpec]], list[Candidate]]
 
 SCANNERS: dict[str, Scanner] = {
     "npm": packages.npm,
     "uv": packages.uv,
+    "installs": installs.installs,
 }
 
 
