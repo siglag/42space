@@ -315,6 +315,14 @@ def apply_links(env: strategies.RunEnv, specs: dict[str, ToolSpec], steps: list[
             atomic_symlink(target, link)
 
 
+def relocation_targets(env: strategies.RunEnv, specs: dict[str, ToolSpec]) -> list[str]:
+    targets: list[str] = []
+    for spec in specs.values():
+        if spec.data.get("create_target") and "links" in spec.data:
+            targets += [render(target, env.context(spec)) for target in spec.data["links"].values()]
+    return sorted(set(targets))
+
+
 # ------------------------------------------------------------------ entry ----
 def run(
     paths: Paths,
@@ -405,6 +413,7 @@ def _locked_run(paths: Paths, cfg: dict[str, Any], generation: str, report: Repo
     paths_list, variables = environment(paths, cfg, specs, steps)
     build_bin(env, specs, steps, report)
     apply_links(env, specs, steps, report)
+    shellfiles.write_targets(paths, relocation_targets(env, specs))
     atomic_write(paths.env_sh, shellfiles.render_env_sh(paths_list, variables))
 
     if report.failed:
