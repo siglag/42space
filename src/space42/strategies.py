@@ -273,3 +273,44 @@ class UvPythonStrategy(Strategy):
 
     def check(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> bool:
         return len(self.bins(env, spec, prefix)) == len(self._versions(spec))
+
+
+class EnvStrategy(Strategy):
+    """Only contributes env vars / PATH entries / links."""
+
+    name = "env"
+    network = False
+
+    def prefix(self, env: RunEnv, spec: ToolSpec) -> Path:
+        return env.paths.root
+
+    def install(self, env: RunEnv, spec: ToolSpec) -> Path:
+        return env.paths.root
+
+    def check(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> bool:
+        return True
+
+    def bins(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> dict[str, Path]:
+        return {}
+
+
+class LinkStrategy(EnvStrategy):
+    name = "link"
+
+
+STRATEGY_TABLE: dict[str, Strategy] = {
+    strategy.name: strategy
+    for strategy in (
+        ArchiveStrategy(),
+        BinaryStrategy(),
+        NpmGlobalStrategy(),
+        UvToolStrategy(),
+        UvPythonStrategy(),
+        EnvStrategy(),
+        LinkStrategy(),
+    )
+}
+
+
+def get(spec: ToolSpec) -> Strategy:
+    return STRATEGY_TABLE[spec.strategy]
