@@ -69,6 +69,30 @@ class RecipeTest(Sandbox):
         _code, out = self.cli("recipe", "approve", "mytool", "--yes")
         self.assertIn("+echo extra", out)  # shows a diff against what was approved before
 
+    def test_pending_reapproval_keeps_old_version_on_path(self) -> None:
+        self.new_recipe()
+        self.cli("recipe", "approve", "mytool", "--yes")
+        self.script().write_text(WORKING_SCRIPT.replace("mytool %s", "mytool %s-new"))
+        manifest.save_spec(self.paths, {"name": "after", "strategy": "env", "requires": ["mytool"]})
+        _code, report = syncmod.run(self.paths, out=lambda m: None)
+        steps = {s.name: s for s in report.steps}
+        self.assertEqual((steps["mytool"].action, steps["mytool"].kept), ("approval", "1.0"))
+        self.assertEqual(steps["after"].action, "install")
+        output = subprocess.run([str(self.paths.bin / "mytool")], capture_output=True, text=True, check=True)
+        self.assertEqual(output.stdout.strip(), "mytool 1.0")
+        self.cli("recipe", "approve", "mytool", "--yes")
+        output = subprocess.run([str(self.paths.bin / "mytool")], capture_output=True, text=True, check=True)
+        self.assertEqual(output.stdout.strip(), "mytool 1.0-new")
+
+    def test_failing_approved_edit_keeps_old_install(self) -> None:
+        self.new_recipe()
+        self.cli("recipe", "approve", "mytool", "--yes")
+        self.script().write_text("#!/bin/sh\nexit 7\n")
+        code, _out = self.cli("recipe", "approve", "mytool", "--yes")
+        self.assertEqual(code, 10)  # partial: the new revision failed
+        output = subprocess.run([str(self.paths.bin / "mytool")], capture_output=True, text=True, check=True)
+        self.assertEqual(output.stdout.strip(), "mytool 1.0")
+
     def test_privilege_escalation_is_refused(self) -> None:
         self.new_recipe(WORKING_SCRIPT + "sudo make install\n")
         code, out = self.cli("recipe", "approve", "mytool", "--yes")
@@ -78,7 +102,7 @@ class RecipeTest(Sandbox):
     def test_failing_script_leaves_nothing_behind(self) -> None:
         self.new_recipe("#!/bin/sh\nmkdir -p \"$PREFIX/bin\"\nexit 3\n")
         self.cli("recipe", "approve", "mytool", "--yes")
-        self.assertFalse((self.paths.tools / "mytool" / "1.0").exists())
+        self.assertEqual(list((self.paths.tools / "mytool").iterdir()), [])
         self.assertFalse((self.paths.receipts / "mytool.json").exists())
 
     def test_approvals_live_outside_the_env_repo(self) -> None:
