@@ -27,6 +27,11 @@ REDACTIONS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"(https?://)[^/\s:@]+:[^/\s@]+@"), r"\1<redacted>@"),
 ]
 
+URL = re.compile(r"https?://[^\s'\"|;&)<>]+")
+ARCHIVE = re.compile(r"\.(tar\.gz|tgz|tar\.xz|txz|tar\.bz2|tbz2|tar\.zst|zip)$", re.IGNORECASE)
+PIPED_INSTALLER = re.compile(r"\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(ba|z|da)?sh\b")
+SOURCE_BUILD = re.compile(r"(\./configure\b|\bmake\s+(\S+\s+)*install\b|\bcmake\s+--install\b|\bmeson\s+install\b)")
+
 
 @dataclass
 class Entry:
@@ -107,3 +112,22 @@ def clear(paths: Paths) -> None:
     raw = raw_file(paths)
     if raw.exists():
         atomic_write(raw, "", mode=0o600)
+
+
+# ---------------------------------------------------------------- analysis --
+def downloads(entry: Entry) -> list[str]:
+    if entry.exit != 0 or not re.search(r"\b(curl|wget)\b", entry.cmd):
+        return []
+    return URL.findall(entry.cmd)
+
+
+def find_download(paths: Paths, directory_name: str) -> str | None:
+    """Most recent successful download whose file name matches an unpacked directory."""
+    stem = directory_name.lower()
+    for entry in reversed(entries(paths)):
+        for url in downloads(entry):
+            filename = url.rstrip("/").rsplit("/", 1)[-1].lower()
+            base = ARCHIVE.sub("", filename)
+            if base and (base == stem or base.startswith(stem) or stem.startswith(base)):
+                return url
+    return None
