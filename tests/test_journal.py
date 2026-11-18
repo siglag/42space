@@ -1,12 +1,17 @@
 from __future__ import annotations
 
+import os
+import pty
+import select
+import shutil
 import stat
 import time
 import unittest
 
 from helpers import Sandbox
 
-from space42 import journal
+from space42 import journal, shellfiles
+from space42.commands.common import ensure_initialized
 from space42.scanners import installs
 from space42.scanners import journal as journal_scanner
 
@@ -89,3 +94,59 @@ class CorrelationTest(Sandbox):
         )
         kinds = sorted(c.kind for c in journal_scanner.commands(self.paths, {}))
         self.assertEqual(kinds, ["build", "script"])
+
+
+SHELLS = [s for s in ("zsh", "bash") if shutil.which(s)]
+
+
+class HookTest(Sandbox):
+    """Drive real interactive shells through a pty: preexec/precmd only run there."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.server.shutdown()  # no threads while forking a pty
+
+    def drive(self, shell: str, *commands: str) -> None:
+        argv = {"zsh": ["zsh", "-f", "-i"], "bash": ["bash", "--norc", "--noprofile", "-i"]}[shell]
+        env = dict(os.environ, HOME=str(self.home), PS1="$ ", PROMPT="$ ", TERM="dumb",
+                   HISTFILE=str(self.home / f".hist_{shell}"))
+        pid, fd = pty.fork()
+        if pid == 0:
+            os.execvpe(argv[0], argv, env)
+        try:
+            for line in [f'. "{self.paths.shell_dir}/init.sh"', *commands, "exit"]:
+                self._drain(fd, 0.3)
+                os.write(fd, (line + "\n").encode())
+            self._drain(fd, 1.0)
+        finally:
+            os.waitpid(pid, 0)
+            os.close(fd)
+
+    @staticmethod
+    def _drain(fd: int, seconds: float) -> None:
+        end = time.time() + seconds
+        while time.time() < end:
+            ready, _, _ = select.select([fd], [], [], 0.05)
+            if ready:
+                try:
+                    os.read(fd, 65536)
+                except OSError:
+                    return
+
+    def test_hook_records_only_install_commands(self) -> None:
+        ensure_initialized(self.paths)
+        for shell in SHELLS:
+            with self.subTest(shell=shell):
+                journal.clear(self.paths)
+                self.drive(shell, "echo plain", "false && wget https://e.invalid/a.tgz", "  wget https://e.invalid/hidden")
+                lines = journal.raw_file(self.paths).read_text().splitlines()
+                self.assertEqual(len(lines), 1, lines)
+                epoch, status, _cwd, command = lines[0].split("\t")
+                self.assertEqual((status, command), ("1", "false && wget https://e.invalid/a.tgz"))
+                self.assertGreater(int(epoch), 0)
+
+    def test_hook_can_be_disabled(self) -> None:
+        cfg = {"restore": {"on_login": "off"}, "observe": {"background_scan": False, "shell_hook": False}}
+        ensure_initialized(self.paths)
+        shellfiles.write_shell_files(self.paths, cfg)
+        self.assertFalse((self.paths.shell_dir / "hook.sh").exists())
