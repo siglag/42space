@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import contextlib
+import io
+import tomllib
+
 from helpers import Sandbox
 
-from space42 import inbox, manifest
+from space42 import cli, inbox, manifest
 from space42.inbox import Candidate
 from space42.scanners import installs, links, packages, rcfiles
 
@@ -78,3 +82,35 @@ class ScannerTest(Sandbox):
         self.assertFalse(found['export X="$HOME/y"'].automatic)
         self.assertEqual(len(found), 2)
         self.assertEqual(rcfiles.rcfiles(self.paths, {}), [])  # snapshot moved forward
+
+
+class ReviewTest(Sandbox):
+    def cli(self, *argv: str) -> tuple[int, str]:
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(buffer):
+            code = cli.main(list(argv))
+        return code, buffer.getvalue()
+
+    def test_review_yes_applies_and_dedupes(self) -> None:
+        for name in (".zshrc", ".bashrc"):
+            (self.home / name).write_text("true\n")
+        self.cli("scan")
+        for name in (".zshrc", ".bashrc"):
+            (self.home / name).write_text("true\nexport EDITOR=nvim\n")
+        code, out = self.cli("scan")
+        self.assertIn("2 candidate(s)", out)
+        code, out = self.cli("review", "--yes")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(tomllib.loads(self.paths.env_file.read_text())["vars"], {"EDITOR": "nvim"})
+        self.assertEqual(inbox.pending(self.paths), [])
+
+    def test_review_list_without_terminal(self) -> None:
+        inbox.merge(self.paths, [Candidate("install", "x", "unmanaged install x", hint="describe it")])
+        _code, out = self.cli("review", "--list")
+        self.assertIn("unmanaged install x", out)
+        self.assertEqual(len(inbox.pending(self.paths)), 1)
+
+    def test_background_scan_writes_notice(self) -> None:
+        (self.paths.tools / "npm-global" / "lib" / "node_modules" / "left-pad").mkdir(parents=True)
+        self.cli("scan", "--background")
+        self.assertIn("1 new untracked change", self.paths.notice.read_text())
