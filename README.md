@@ -40,6 +40,37 @@ git clone <this repo> ~/MyPrjects/42space && cd ~/MyPrjects/42space
 42space remote set git@github.com:<you>/42space-env.git && 42space remote push
 ```
 
+## Learning what you changed
+
+```bash
+42space scan              # also runs in the background (at most every 6 h)
+42space review            # accept / ignore / skip each finding
+42space review --yes      # accept every finding that has an automatic fix
+```
+
+The scanners find:
+
+- untracked global npm packages and uv tools
+- tools unpacked by hand into goinfre (node, go and nvim are recognised by
+  version), and uv-installed Pythons
+- symlinks and PATH entries hard-coded to goinfre
+- new `export` lines in your rc files
+
+Nothing is ever replayed from history. Accepting a finding turns it into a
+recipe (`42space add …`) or a managed variable (`42space env set …`). Findings
+with no safe automatic fix come with a hint instead.
+
+## HOME quota
+
+```bash
+42space quota --top 10                       # caches vs reinstallables vs the rest
+42space relocate ~/.cache --class cache      # move to goinfre, leave a tracked symlink
+```
+
+Relocated caches are recreated on every machine before anything writes to them.
+Data (`--class data`) is refused unless you pass `--accept-loss`, because
+goinfre does not follow you to the next machine.
+
 Every change is committed to `~/.config/42space`. On another machine the shell
 notices the manifest changed and runs `42space sync --auto` in the background.
 A one-line notice is printed when it finishes.
