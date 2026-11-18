@@ -151,3 +151,52 @@ def remove_blocks(paths: Paths) -> list[Path]:
 
 def blocks_installed(paths: Paths) -> dict[Path, bool]:
     return {f: f.exists() and BLOCK_START in f.read_text() for f in paths.rc_files if f.exists()}
+
+
+# ------------------------------------------------------- generated files ----
+INIT_SH = r"""# 42space shell integration (generated; do not edit). bash + zsh.
+if [ -z "${_S42_LOADED:-}" ]; then
+_S42_LOADED=1
+_s42_h="${SPACE42_HOME:-$HOME}"
+_s42_r="${SPACE42_GOINFRE:-/goinfre/${USER}}/42space"
+_s42_s="$_s42_h/.local/share/42space/shell"
+_s42_gh=""; _s42_gm=""
+[ -r "$_s42_h/.config/42space/.generation" ] && read -r _s42_gh < "$_s42_h/.config/42space/.generation"
+[ -r "$_s42_r/.applied" ] && read -r _s42_gm < "$_s42_r/.applied"
+[ -r "$_s42_r/env.sh" ] && . "$_s42_r/env.sh"
+if [ -n "$_s42_gh" ] && [ "$_s42_gh" != "$_s42_gm" ] && [ -r "$_s42_s/stale.sh" ]; then
+  . "$_s42_s/stale.sh"
+fi
+if [ -n "${ZSH_VERSION:-}" ]; then
+  [ -r "$_s42_s/completion.zsh" ] && . "$_s42_s/completion.zsh"
+elif [ -n "${BASH_VERSION:-}" ]; then
+  [ -r "$_s42_s/completion.bash" ] && . "$_s42_s/completion.bash"
+fi
+fi
+"""
+
+STALE_SH = r"""# 42space: this machine is behind the persistent manifest (generated).
+_s42_mode=background
+[ -r "$_s42_s/login_mode" ] && read -r _s42_mode < "$_s42_s/login_mode"
+_s42_notice() {
+  if [ -f "$_s42_r/.notice" ]; then
+    while IFS= read -r _s42_line; do printf '%s\n' "$_s42_line" >&2; done < "$_s42_r/.notice"
+    command rm -f "$_s42_r/.notice"
+  fi
+}
+case "$_s42_mode" in
+  off) ;;
+  notify)
+    printf '42space: this machine is not up to date; run "42space sync"\n' >&2 ;;
+  *)
+    if [ -x "$_s42_h/.local/bin/42space" ]; then
+      printf '42space: machine out of date; syncing in the background ("42space status" to follow)\n' >&2
+      ( "$_s42_h/.local/bin/42space" sync --auto --quiet </dev/null >/dev/null 2>&1 & )
+      if [ -n "${ZSH_VERSION:-}" ]; then
+        precmd_functions+=(_s42_notice)
+      elif [ -n "${BASH_VERSION:-}" ]; then
+        PROMPT_COMMAND="_s42_notice${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
+      fi
+    fi ;;
+esac
+"""
