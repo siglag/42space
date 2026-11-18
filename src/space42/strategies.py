@@ -283,6 +283,11 @@ class ScriptStrategy(Strategy):
 
     name = "script"
 
+    def prefix(self, env: RunEnv, spec: ToolSpec) -> Path:
+        # One directory per script revision: a failing edit never destroys the last good install.
+        revision = f"{spec.version}-{spec.script_sha[:8]}" if spec.script_sha else spec.version
+        return env.paths.tools / spec.name / revision
+
     def install(self, env: RunEnv, spec: ToolSpec) -> Path:
         content = (env.paths.repo / spec.data["script"]).read_text()
         if not approvals.is_approved(env.paths, spec.name, content):
