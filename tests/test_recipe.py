@@ -84,6 +84,20 @@ class RecipeTest(Sandbox):
         output = subprocess.run([str(self.paths.bin / "mytool")], capture_output=True, text=True, check=True)
         self.assertEqual(output.stdout.strip(), "mytool 1.0-new")
 
+    def test_kept_install_is_exposed_with_its_own_recipe(self) -> None:
+        self.new_recipe()
+        data = manifest.read_spec_data(self.paths, "mytool")
+        data["expose"] = {"bin_dirs": ["bin"], "env": {"MYTOOL_FLAVOR": "old"}}
+        manifest.save_spec(self.paths, data)
+        self.cli("recipe", "approve", "mytool", "--yes")
+        self.script().write_text(WORKING_SCRIPT + "true\n")
+        data["expose"]["env"]["MYTOOL_FLAVOR"] = "new"
+        manifest.save_spec(self.paths, data)
+        syncmod.run(self.paths, out=lambda m: None)
+        self.assertIn("MYTOOL_FLAVOR='old'", self.paths.env_sh.read_text())  # pending: old recipe, old exposure
+        self.cli("recipe", "approve", "mytool", "--yes")
+        self.assertIn("MYTOOL_FLAVOR='new'", self.paths.env_sh.read_text())
+
     def test_failing_approved_edit_keeps_old_install(self) -> None:
         self.new_recipe()
         self.cli("recipe", "approve", "mytool", "--yes")
