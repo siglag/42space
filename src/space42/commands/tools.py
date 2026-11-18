@@ -84,7 +84,8 @@ def cmd_add(paths: Paths, args) -> int:
                     data["source"]["rename"] = Path(args.bin[0]).name
             elif name in catalog.CATALOG:
                 data = copy.deepcopy(catalog.CATALOG[name])
-                data.pop("detect", None)  # scanner-only metadata
+                data.pop("detect", None)  # scanner/upgrade metadata stays in the catalog
+                data.pop("latest", None)
             else:
                 known = ", ".join(sorted(catalog.CATALOG))
                 return fail(f"no built-in recipe for {name!r} (known: {known}); pass --url to describe it")
