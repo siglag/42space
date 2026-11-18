@@ -1,4 +1,8 @@
-"""Built-in recipe templates so common tools are one `42space add` away."""
+"""Built-in recipe templates so common tools are one `42space add` away.
+
+``detect`` lets the scanner recognise a hand-made install: ``dir`` is matched
+against directory names in goinfre (a ``version`` group wins), otherwise
+``version_cmd`` is run inside the directory."""
 
 from __future__ import annotations
 
@@ -16,6 +20,7 @@ CATALOG: dict[str, dict[str, Any]] = {
         },
         "expose": {"bin": ["bin/node", "bin/npm", "bin/npx", "bin/corepack"]},
         "verify": {"run": ["{prefix}/bin/node", "--version"], "expect": "v{version}"},
+        "detect": {"dir": r"^node-v(?P<version>\d+\.\d+\.\d+)-linux"},
     },
     "go": {
         "kind": "runtime",
@@ -27,6 +32,7 @@ CATALOG: dict[str, dict[str, Any]] = {
         },
         "expose": {"bin": ["bin/go", "bin/gofmt"]},
         "verify": {"run": ["{prefix}/bin/go", "version"], "expect": "go{version}"},
+        "detect": {"dir": r"^go(\d[\d.]*)?$", "version_cmd": ["bin/go", "version"]},
     },
     "nvim": {
         "kind": "cli",
@@ -38,5 +44,6 @@ CATALOG: dict[str, dict[str, Any]] = {
         },
         "expose": {"bin": ["bin/nvim"]},
         "verify": {"run": ["{prefix}/bin/nvim", "--version"], "expect": "v{version}"},
+        "detect": {"dir": r"^nvim(-linux.*)?$", "version_cmd": ["bin/nvim", "--version"]},
     },
 }
