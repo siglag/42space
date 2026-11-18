@@ -61,6 +61,30 @@ class SyncTest(Sandbox):
         self.assertEqual(os.readlink(self.paths.tools / "hello" / "current"), "2.0.0")
         self.assertTrue((self.paths.tools / "hello" / "1.0.0").exists())
 
+    def test_failed_upgrade_keeps_previous_version(self) -> None:
+        self.add_archive_spec("hello", "1.0.0")
+        self.sync()
+        data = self.add_archive_spec("hello", "2.0.0")
+        data["source"]["sha256"] = "0" * 64
+        manifest.save_spec(self.paths, data)
+        code, report = self.sync()
+        self.assertEqual(code, EXIT_PARTIAL)
+        (step,) = report.steps
+        self.assertEqual((step.action, step.kept), ("failed", "1.0.0"))
+        output = subprocess.run([str(self.paths.bin / "hello")], capture_output=True, text=True, check=True)
+        self.assertEqual(output.stdout.strip(), "hello v1.0.0")
+
+    def test_offline_upgrade_keeps_previous_and_unblocks_dependents(self) -> None:
+        self.add_archive_spec("hello", "1.0.0")
+        self.sync()
+        self.add_archive_spec("hello", "2.0.0")
+        manifest.save_spec(self.paths, {"name": "after", "strategy": "env", "requires": ["hello"]})
+        with self.env(SPACE42_OFFLINE="1"):
+            code, report = self.sync()
+        self.assertEqual(code, EXIT_OFFLINE)
+        self.assertEqual(self.actions(report), {"hello": "offline", "after": "install"})
+        self.assertTrue((self.paths.bin / "hello").exists())
+
     def test_checksum_mismatch_never_activates(self) -> None:
         data = self.add_archive_spec("hello", "1.0.0")
         data["source"]["sha256"] = "0" * 64
