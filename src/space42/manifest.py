@@ -15,7 +15,8 @@ from .fsutil import atomic_write, sha256_text
 from .paths import Paths
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
-STRATEGIES = {"archive", "binary", "npm-global", "uv-tool", "uv-python", "env", "link"}
+STRATEGIES = {"archive", "binary", "npm-global", "uv-tool", "uv-python", "env", "link", "script"}
+SCRIPT_PATH = re.compile(r"^scripts/[A-Za-z0-9._-]+\.sh$")
 PACKAGE_STRATEGIES = {"npm-global", "uv-tool"}
 FORBIDDEN = re.compile(r"(^|[\s;&|(`])(sudo|su|pkexec|doas)(\s|$)")
 
@@ -43,6 +44,7 @@ def render(value: Any, context: dict[str, str]) -> Any:
 class ToolSpec:
     data: dict[str, Any]
     path: Path | None = None
+    script_sha: str = ""  # sha256 of the script file, for script recipes
 
     @property
     def name(self) -> str:
@@ -79,6 +81,8 @@ class ToolSpec:
     @property
     def recipe_hash(self) -> str:
         relevant = {k: v for k, v in self.data.items() if k != "meta"}
+        if self.script_sha:
+            relevant["_script"] = self.script_sha
         return sha256_text(json.dumps(relevant, sort_keys=True))[:16]
 
 
@@ -101,6 +105,11 @@ def validate(data: dict[str, Any], origin: str = "") -> list[str]:
         errors.append(f"{where}'packages' must be a list")
     if strategy == "uv-python" and not (data.get("versions") or data.get("version")):
         errors.append(f"{where}uv-python needs 'versions'")
+    if strategy == "script":
+        if not data.get("version"):
+            errors.append(f"{where}'version' is required for script")
+        if not SCRIPT_PATH.match(str(data.get("script", ""))):
+            errors.append(f"{where}'script' must look like scripts/<name>.sh")
     if strategy == "link" and not isinstance(data.get("links"), dict):
         errors.append(f"{where}link needs a [links] table")
     if not isinstance(data.get("requires", []), list):
@@ -147,7 +156,14 @@ def load_specs(paths: Paths) -> dict[str, ToolSpec]:
         if data["name"] in specs:
             errors.append(f"{file.name}: duplicate tool name {data['name']!r}")
             continue
-        specs[data["name"]] = ToolSpec(data, file)
+        spec = ToolSpec(data, file)
+        if spec.strategy == "script":
+            script = paths.repo / data["script"]
+            if not script.is_file():
+                errors.append(f"{file.name}: script {data['script']} not found")
+                continue
+            spec.script_sha = sha256_text(script.read_text())
+        specs[data["name"]] = spec
     if errors:
         raise ManifestError("invalid manifest:\n  " + "\n  ".join(errors))
     return specs
@@ -202,6 +218,8 @@ def compute_generation(paths: Paths) -> str:
     files = [paths.config_file, paths.env_file]
     if paths.tools_d.is_dir():
         files += sorted(paths.tools_d.glob("*.toml"))
+    if (paths.repo / "scripts").is_dir():
+        files += sorted((paths.repo / "scripts").glob("*.sh"))
     for file in files:
         if file.exists():
             parts.append(f"{file.name}\0{file.read_text()}")
