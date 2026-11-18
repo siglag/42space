@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import approvals, machine, manifest, shellfiles, strategies
+from . import approvals, gitsync, lockfile, machine, manifest, shellfiles, strategies
 from .config import load_config, load_env
 from .fsutil import (
     ChecksumError,
@@ -367,7 +367,7 @@ def run(
         return EXIT_OK, report
     report.seconds = time.monotonic() - started
     if not dry_run:
-        machine.write_marker(paths, generation, report.summary())
+        machine.write_marker(paths, manifest.compute_generation(paths), report.summary())
         if auto:
             _write_notice(paths, report)
     return code, report
@@ -429,6 +429,10 @@ def _locked_run(paths: Paths, cfg: dict[str, Any], generation: str, report: Repo
             else:
                 failed.add(step.name)
 
+    if _record_lock(env, specs, steps):
+        generation = manifest.write_generation(paths)  # the lock is part of the desired state
+        if cfg["remote"].get("auto_commit", True):
+            gitsync.commit(paths, "42space: lock package versions")
     paths_list, variables = environment(paths, cfg, specs, steps)
     build_bin(env, specs, steps, report)
     apply_links(env, specs, steps, report)
@@ -441,6 +445,22 @@ def _locked_run(paths: Paths, cfg: dict[str, Any], generation: str, report: Repo
         return EXIT_OFFLINE
     atomic_write(paths.applied, generation + "\n")
     return EXIT_OK
+
+
+PACKAGE_STRATEGIES = ("npm-global", "uv-tool")
+
+
+def _record_lock(env: strategies.RunEnv, specs: dict[str, ToolSpec], steps: list[Step]) -> bool:
+    """Write exact versions of package sets so other machines install the same ones."""
+    package_sets = {name for name, spec in specs.items() if spec.strategy in PACKAGE_STRATEGIES}
+    changed = lockfile.prune(env.paths, package_sets)
+    for step in steps:
+        if step.name in package_sets and step.exposed and not step.kept:
+            spec = specs[step.name]
+            versions = strategies.get(spec).resolved(env, spec, step.prefix)
+            keep = {strategies._package_name(p) for p in spec.packages}
+            changed |= lockfile.update(env.paths, spec.name, versions, keep)
+    return changed
 
 
 def _keep_previous(env: strategies.RunEnv, spec: ToolSpec, step: Step) -> bool:
