@@ -166,7 +166,9 @@ class SyncTest(Sandbox):
             'while [ "$1" != "--prefix" ]; do shift; done; prefix="$2"; shift 2\n'
             'mkdir -p "$prefix/bin" "$prefix/lib/node_modules"\n'
             'for p in "$@"; do case "$p" in --*) continue;; esac\n'
-            '  n="${p%@*}"; mkdir -p "$prefix/lib/node_modules/$n"\n'
+            '  n="${p%@*}"; v="${p#"$n"}"; v="${v#@}"; [ -n "$v" ] || v=1.0.0\n'
+            '  mkdir -p "$prefix/lib/node_modules/$n"\n'
+            '  printf \'{"version": "%s"}\' "$v" > "$prefix/lib/node_modules/$n/package.json"\n'
             '  printf "#!/bin/sh\\necho %s\\n" "$n" > "$prefix/bin/$n"; chmod +x "$prefix/bin/$n"; done\n'
         )
         npm.chmod(0o755)

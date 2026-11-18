@@ -3,6 +3,7 @@ how to check it cheaply and which executables it exposes."""
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -13,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import approvals
+from . import approvals, lockfile
 from .fsutil import OfflineError, atomic_symlink, download, extract, offline_forced
 from .manifest import ToolSpec, render
 from .paths import Paths
@@ -86,6 +87,10 @@ class Strategy:
 
     def check(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> bool:
         return prefix.exists() and all(path.exists() for path in self.bins(env, spec, prefix).values())
+
+    def resolved(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> dict[str, str]:
+        """Exact package versions installed, for the lock file (package sets only)."""
+        return {}
 
     def bins(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> dict[str, Path]:
         expose = spec.expose
@@ -167,8 +172,23 @@ def _package_name(spec_string: str) -> str:
     return re.split(r"[@=<>~!\[ ]", spec_string, maxsplit=1)[0]
 
 
+def _unpinned(spec_string: str) -> bool:
+    return _package_name(spec_string) == spec_string
+
+
+def _npm_version(prefix: Path, name: str) -> str | None:
+    try:
+        return json.loads((prefix / "lib" / "node_modules" / name / "package.json").read_text()).get("version")
+    except (OSError, ValueError):
+        return None
+
+
 class NpmGlobalStrategy(Strategy):
     name = "npm-global"
+
+    def _wanted(self, env: RunEnv, spec: ToolSpec) -> list[str]:
+        locked = lockfile.get(env.paths, spec.name)
+        return [f"{p}@{locked[p]}" if _unpinned(p) and p in locked else p for p in spec.packages]
 
     def prefix(self, env: RunEnv, spec: ToolSpec) -> Path:
         return Path(render(spec.data.get("prefix", "{tools}/npm-global"), env.context(spec)))
@@ -184,14 +204,22 @@ class NpmGlobalStrategy(Strategy):
         if npm is None:
             raise RuntimeError("npm not found; add node first (42space add node@<version>)")
         env.run(
-            [npm, "install", "--global", "--prefix", str(prefix), "--no-fund", "--no-audit", *spec.packages],
+            [npm, "install", "--global", "--prefix", str(prefix), "--no-fund", "--no-audit", *self._wanted(env, spec)],
             {"NPM_CONFIG_CACHE": str(env.paths.cache / "npm")},
         )
         return prefix
 
     def check(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> bool:
-        modules = prefix / "lib" / "node_modules"
-        return prefix.is_dir() and all((modules / _package_name(p)).exists() for p in spec.packages)
+        locked = lockfile.get(env.paths, spec.name)
+        for package in spec.packages:
+            version = _npm_version(prefix, _package_name(package))
+            if version is None or (_unpinned(package) and package in locked and locked[package] != version):
+                return False
+        return True
+
+    def resolved(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> dict[str, str]:
+        names = [_package_name(p) for p in spec.packages]
+        return {name: version for name in names if (version := _npm_version(prefix, name))}
 
     def bins(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> dict[str, Path]:
         return _executables(prefix / "bin")
