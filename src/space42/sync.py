@@ -160,3 +160,35 @@ def verify(env: strategies.RunEnv, spec: ToolSpec, prefix: Path) -> None:
     text = output.stdout + output.stderr
     if output.returncode != 0 or (expect and expect not in text):
         raise RuntimeError(f"verify failed: {' '.join(command)} -> {text.strip()[:200]!r}")
+
+
+# --------------------------------------------------------------- planning ----
+def plan(env: strategies.RunEnv, specs: dict[str, ToolSpec], order: list[str]) -> list[Step]:
+    steps: list[Step] = []
+    for name in order:
+        spec = specs[name]
+        strategy = strategies.get(spec)
+        wanted_arch = spec.data.get("when", {}).get("arch")
+        if wanted_arch and env.facts["arch"] not in (
+            [wanted_arch] if isinstance(wanted_arch, str) else wanted_arch
+        ):
+            steps.append(Step(name, "unsupported", f"needs arch {wanted_arch}"))
+            continue
+        constraint = spec.data.get("prefer_system")
+        if constraint:
+            found = system_version(env, spec)
+            if found and satisfies(found, constraint):
+                steps.append(Step(name, "system", f"system has {found} ({constraint})"))
+                continue
+        prefix = strategy.prefix(env, spec)
+        receipt = read_receipt(env.paths, name)
+        if receipt and receipt.get("recipe_hash") == spec.recipe_hash:
+            if strategy.check(env, spec, prefix):
+                steps.append(Step(name, "skip", "up to date", prefix))
+            else:
+                steps.append(Step(name, "repair", "installed files missing", prefix))
+        elif receipt:
+            steps.append(Step(name, "install", "recipe changed", prefix))
+        else:
+            steps.append(Step(name, "install", "not installed", prefix))
+    return steps
