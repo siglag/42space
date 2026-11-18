@@ -86,7 +86,7 @@ class Sandbox(unittest.TestCase):
             "strategy": "archive",
             "source": {"url": url, "strip": 1, "sha256": digest},
             "expose": {"bin": [f"bin/{name}"]},
-            "verify": {"run": ["{prefix}/bin/" + name], "expect": f"v{version}"},
+            "verify": {"run": ["{prefix}/bin/" + name], "expect": "v{version}"},
         }
         data.update(extra)
         self.paths.tools_d.mkdir(parents=True, exist_ok=True)
