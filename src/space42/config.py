@@ -23,7 +23,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "remote": {"auto_commit": True, "auto_push": False},
     # Background change detection (started from the shell at most this often).
-    "observe": {"background_scan": True, "scan_interval_h": 6},
+    # shell_hook records install-like commands (redacted) so scans can draft recipes.
+    "observe": {"background_scan": True, "scan_interval_h": 6, "shell_hook": True},
     # Cache/prefix policies: keep bulky, regenerable data in goinfre.
     "policies": {
         "npm": {
@@ -70,6 +71,7 @@ on_login = "background"
 [observe]
 # background_scan = true   # look for untracked changes in the background
 # scan_interval_h = 6
+# shell_hook = true        # record install-like commands to help draft recipes
 
 # [policies.xdg-cache]
 # enabled = true          # move ~/.cache to goinfre for shells (big HOME saver)
