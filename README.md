@@ -60,6 +60,39 @@ Nothing is ever replayed from history. Accepting a finding turns it into a
 recipe (`42space add …`) or a managed variable (`42space env set …`). Findings
 with no safe automatic fix come with a hint instead.
 
+### Command journal
+
+A tiny shell hook records install-like commands (`curl`/`wget` downloads,
+`tar x`, `npm i -g`, `make install`, `export …`) together with their exit code
+and directory:
+
+- **Private.** Stored in `~/.local/state/42space` with mode 0600, and secrets
+  (tokens, passwords, `Authorization:` headers, URL credentials) are redacted
+  on ingestion.
+- **Skippable.** Commands typed with a leading space are not recorded.
+- **Cheap.** It costs nothing in zsh: no forks.
+
+Scans use the journal as evidence. If you unpacked a tarball into goinfre, the
+recorded download becomes a ready-to-accept `42space add name@ver --url …`.
+`42space journal` shows the entries; `42space journal clear` wipes them.
+Disable it with `[observe] shell_hook = false`.
+
+### Script recipes
+
+For things that can't be described declaratively (`curl … | sh` installers,
+source builds):
+
+```bash
+42space recipe new mytool --version 1.2    # template, pre-filled with matching journal commands
+$EDITOR ~/.config/42space/scripts/mytool.sh
+42space recipe approve mytool              # shows the script (or a diff), asks, then installs
+```
+
+A script runs only if its exact sha256 is approved, and any edit needs a new
+approval. Approvals live in `~/.local/state/42space`, outside the git-synced
+repo, so a pulled commit can never approve itself. One approval covers all your
+42 machines. Scripts that call `sudo`/`su`/`pkexec` are refused.
+
 ## HOME quota
 
 ```bash
