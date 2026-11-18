@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import machine, manifest, shellfiles, strategies
+from . import approvals, machine, manifest, shellfiles, strategies
 from .config import load_config, load_env
 from .fsutil import (
     ChecksumError,
@@ -65,6 +65,7 @@ class Report:
             "failed": self.failed,
             "offline": self.offline,
             "unsupported": self.count("unsupported"),
+            "approval": self.count("approval"),
             "secs": round(self.seconds, 1),
         }
 
@@ -180,6 +181,11 @@ def plan(env: strategies.RunEnv, specs: dict[str, ToolSpec], order: list[str]) -
             if found and satisfies(found, constraint):
                 steps.append(Step(name, "system", f"system has {found} ({constraint})"))
                 continue
+        if spec.strategy == "script":
+            content = (env.paths.repo / spec.data["script"]).read_text()
+            if not approvals.is_approved(env.paths, name, content):
+                steps.append(Step(name, "approval", f"run `42space recipe approve {name}`"))
+                continue
         prefix = strategy.prefix(env, spec)
         receipt = read_receipt(env.paths, name)
         if receipt and receipt.get("recipe_hash") == spec.recipe_hash:
@@ -225,7 +231,7 @@ def _apply_step(env: strategies.RunEnv, spec: ToolSpec, step: Step) -> None:
     try:
         verify(env, spec, prefix)
     except Exception:
-        if spec.strategy in ("archive", "binary"):
+        if spec.strategy in ("archive", "binary", "script"):
             shutil.rmtree(prefix, ignore_errors=True)  # never activate a broken payload
         raise
     strategy.activate(env, spec, prefix)
@@ -370,6 +376,9 @@ def _write_notice(paths: Paths, report: Report) -> None:
         text = f"42space: offline, {summary['offline']} tool(s) deferred; will retry"
     else:
         text = f"42space: environment ready ({summary['ok']} tools, {summary['secs']}s). Open a new shell to load it."
+    waiting = [step.name for step in report.steps if step.action == "approval"]
+    if waiting:
+        text += f"\n42space: {len(waiting)} script recipe(s) need approval: 42space recipe approve {' '.join(waiting)}"
     atomic_write(paths.notice, text + "\n")
 
 
@@ -393,6 +402,8 @@ def _locked_run(paths: Paths, cfg: dict[str, Any], generation: str, report: Repo
             step.action, step.error = "blocked", f"requires {', '.join(broken)}"
             failed.add(step.name)
             continue
+        if step.action == "approval":
+            failed.add(step.name)  # dependents wait for the approval too
         if step.action not in ("install", "repair"):
             if step.action == "skip" and step.prefix is not None:
                 env.extra_path += _bin_dirs(env, spec, step.prefix)
