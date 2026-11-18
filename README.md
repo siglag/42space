@@ -32,6 +32,7 @@ git clone <this repo> ~/MyPrjects/42space && cd ~/MyPrjects/42space
 42space add npm:typescript        # global npm packages
 42space add uv:ruff               # Python CLI tools
 42space add python@3.11           # interpreters via uv
+42space add vscode:esbenp.prettier-vscode   # VS Code extensions (kept in goinfre)
 42space add mytool@1.2 --url https://…/mytool-1.2-linux.tar.gz --bin bin/mytool
 42space env set EDITOR=nvim       # managed env vars (per-machine paths via {root} {cache} {tools})
 42space path add '{home}/scripts'
@@ -39,6 +40,22 @@ git clone <this repo> ~/MyPrjects/42space && cd ~/MyPrjects/42space
 42space status | doctor | sync | gc
 42space remote set git@github.com:<you>/42space-env.git && 42space remote push
 ```
+
+## Versions, upgrades and rollback
+
+npm globals, uv tools and VS Code extensions resolve to exact versions in
+`~/.config/42space/42space.lock`. That file is committed with the rest of the
+repo, so every machine installs exactly the same versions.
+
+```bash
+42space upgrade                 # catalog tools to their newest release (node stays on its major line),
+                                # package sets to their newest versions
+42space upgrade go --to 1.24.0  # exact version
+42space rollback go             # instant: the previous version is kept until it is superseded
+```
+
+If a new version can't be installed (download failure, offline, a script
+waiting for re-approval), the previous install stays on PATH.
 
 ## Learning what you changed
 
@@ -50,7 +67,8 @@ git clone <this repo> ~/MyPrjects/42space && cd ~/MyPrjects/42space
 
 The scanners find:
 
-- untracked global npm packages and uv tools
+- untracked global npm packages, uv tools and VS Code extensions (extensions still in
+  HOME can be moved to goinfre without re-downloading)
 - tools unpacked by hand into goinfre (node, go and nvim are recognised by
   version), and uv-installed Pythons
 - symlinks and PATH entries hard-coded to goinfre
