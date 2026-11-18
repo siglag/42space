@@ -25,6 +25,8 @@ COMMANDS: dict[str, str] = {
     "doctor": "diagnose problems and conflicts",
     "add": "manage a new tool (node@22.11.0, npm:pkg, uv:pkg, python@3.11)",
     "remove": "stop managing a tool",
+    "scan": "look for untracked changes",
+    "review": "decide what to do with detected changes",
     "gc": "delete unused versions and downloads",
     "env": "manage environment variables",
     "path": "manage PATH entries",

@@ -7,6 +7,7 @@ import sys
 
 from . import __version__, shellfiles
 from .commands.environment import cmd_env, cmd_path
+from .commands.review import cmd_review, cmd_scan
 from .commands.setup import cmd_disable, cmd_enable, cmd_migrate, cmd_remote, cmd_shell
 from .commands.state import cmd_doctor, cmd_init, cmd_status, cmd_sync
 from .commands.tools import cmd_add, cmd_gc, cmd_remove
@@ -42,6 +43,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--sha256", help="expected checksum (otherwise verified upstream or pinned on first use)")
     p.add_argument("--prefer-system", metavar="CONSTRAINT", help="skip install if the system has e.g. '>=22'")
     p.add_argument("--no-sync", action="store_true", help="only record, do not install now")
+
+    p = sub.add_parser("scan", help=helps["scan"])
+    p.add_argument("--background", action="store_true", help=argparse.SUPPRESS)
+
+    p = sub.add_parser("review", help=helps["review"])
+    p.add_argument("--list", action="store_true", help="only list candidates")
+    p.add_argument("--yes", action="store_true", help="accept every candidate that has an automatic fix")
 
     p = sub.add_parser("remove", help=helps["remove"])
     p.add_argument("tool")
@@ -79,6 +87,8 @@ HANDLERS = {
     "doctor": cmd_doctor,
     "add": cmd_add,
     "remove": cmd_remove,
+    "scan": cmd_scan,
+    "review": cmd_review,
     "gc": cmd_gc,
     "env": cmd_env,
     "path": cmd_path,
