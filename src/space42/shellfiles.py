@@ -29,6 +29,7 @@ COMMANDS: dict[str, str] = {
     "scan": "look for untracked changes",
     "review": "decide what to do with detected changes",
     "journal": "show or clear recorded install commands",
+    "recipe": "write and approve script recipes",
     "quota": "show what fills the HOME quota",
     "relocate": "move a cache directory to goinfre",
     "gc": "delete unused versions and downloads",
@@ -271,6 +272,8 @@ def completion_bash() -> str:
         f'    COMPREPLY=( $(compgen -W "{words}" -- "$cur") )\n'
         '  elif [ "${COMP_WORDS[1]}" = shell ]; then\n'
         '    COMPREPLY=( $(compgen -W "install uninstall status" -- "$cur") )\n'
+        '  elif [ "${COMP_WORDS[1]}" = recipe ]; then\n'
+        '    COMPREPLY=( $(compgen -W "new show approve list" -- "$cur") )\n'
         '  elif [ "${COMP_WORDS[1]}" = remote ]; then\n'
         '    COMPREPLY=( $(compgen -W "set show push pull" -- "$cur") )\n'
         '  elif [ "${COMP_WORDS[1]}" = env ] || [ "${COMP_WORDS[1]}" = path ]; then\n'
@@ -295,6 +298,7 @@ def completion_zsh() -> str:
         "  else\n"
         "    case $words[2] in\n"
         "      shell) _values 'action' install uninstall status ;;\n"
+        "      recipe) _values 'action' new show approve list ;;\n"
         "      remote) _values 'action' set show push pull ;;\n"
         "      env) _values 'action' set unset list ;;\n"
         "      path) _values 'action' add remove list ;;\n"

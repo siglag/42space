@@ -8,6 +8,7 @@ import sys
 from . import __version__, shellfiles
 from .commands.environment import cmd_env, cmd_path
 from .commands.journal import cmd_journal
+from .commands.recipe import cmd_recipe
 from .commands.review import cmd_review, cmd_scan
 from .commands.setup import cmd_disable, cmd_enable, cmd_migrate, cmd_remote, cmd_shell
 from .commands.state import cmd_doctor, cmd_init, cmd_status, cmd_sync
@@ -56,6 +57,13 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("journal", help=helps["journal"])
     p.add_argument("action", nargs="?", choices=("show", "clear"), default="show")
     p.add_argument("-n", type=int, default=30, help="entries to show (default 30)")
+
+    p = sub.add_parser("recipe", help=helps["recipe"])
+    p.add_argument("action", choices=("new", "show", "approve", "list"))
+    p.add_argument("name", nargs="?")
+    p.add_argument("--version", help="tool version (recipe new)")
+    p.add_argument("--bin", action="append", help="executable path under $PREFIX (recipe new; default: bin/*)")
+    p.add_argument("--yes", action="store_true", help="approve without asking (recipe approve)")
 
     p = sub.add_parser("quota", help=helps["quota"])
     p.add_argument("--top", type=int, default=0, metavar="N", help="also list the N largest HOME entries")
@@ -107,6 +115,7 @@ HANDLERS = {
     "scan": cmd_scan,
     "review": cmd_review,
     "journal": cmd_journal,
+    "recipe": cmd_recipe,
     "gc": cmd_gc,
     "env": cmd_env,
     "path": cmd_path,
