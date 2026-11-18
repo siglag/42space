@@ -39,7 +39,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("disable", help=helps["disable"])
 
     p = sub.add_parser("add", help=helps["add"])
-    p.add_argument("tool", help="name@version | npm:<pkg> | uv:<pkg> | python@X.Y")
+    p.add_argument("tool", help="name@version | npm:<pkg> | uv:<pkg> | vscode:<ext-id> | python@X.Y")
     p.add_argument("--url", help="download url for a custom tool (archive or binary)")
     p.add_argument("--binary", action="store_true", help="url is a single executable, not an archive")
     p.add_argument("--strip", type=int, default=1, help="leading archive path components to drop (default 1)")
