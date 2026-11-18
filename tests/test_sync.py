@@ -106,6 +106,98 @@ class SyncTest(Sandbox):
         self.assertEqual(code, EXIT_OK)
         self.assertFalse(leftover.exists())
 
+    def test_failed_dependency_blocks_dependents(self) -> None:
+        data = self.add_archive_spec("base", "1.0.0")
+        data["source"]["sha256"] = "f" * 64
+        manifest.save_spec(self.paths, data)
+        self.add_archive_spec("top", "1.0.0", requires=["base"])
+        code, report = self.sync()
+        self.assertEqual(code, EXIT_PARTIAL)
+        self.assertEqual(self.actions(report), {"base": "failed", "top": "blocked"})
+
+    def test_unsupported_arch_is_skipped(self) -> None:
+        self.add_archive_spec("hello", "1.0.0", when={"arch": "sparc64"})
+        code, report = self.sync()
+        self.assertEqual(code, EXIT_OK)
+        self.assertEqual(self.actions(report), {"hello": "unsupported"})
+
+    def test_new_machine_reinstalls_from_persistent_manifest(self) -> None:
+        self.add_archive_spec("hello", "1.0.0")
+        self.sync()
+        # Simulate logging into another machine: same HOME, empty goinfre.
+        shutil.rmtree(self.goinfre)
+        self.goinfre.mkdir()
+        with self.env(SPACE42_MACHINE_ID="machine-b"):
+            code, report = self.sync()
+            self.assertEqual(code, EXIT_OK)
+            self.assertEqual(self.actions(report), {"hello": "install"})
+            self.assertEqual(machine.read_marker(self.paths)["machine_id"], "machine-b")
+
+    def test_npm_global_with_fake_npm(self) -> None:
+        fake_bin = self.home / "fakebin"
+        fake_bin.mkdir()
+        npm = fake_bin / "npm"
+        npm.write_text(
+            "#!/bin/sh\n"
+            'while [ "$1" != "--prefix" ]; do shift; done; prefix="$2"; shift 2\n'
+            'mkdir -p "$prefix/bin" "$prefix/lib/node_modules"\n'
+            'for p in "$@"; do case "$p" in --*) continue;; esac\n'
+            '  n="${p%@*}"; mkdir -p "$prefix/lib/node_modules/$n"\n'
+            '  printf "#!/bin/sh\\necho %s\\n" "$n" > "$prefix/bin/$n"; chmod +x "$prefix/bin/$n"; done\n'
+        )
+        npm.chmod(0o755)
+        manifest.save_spec(
+            self.paths, {"name": "npm-globals", "strategy": "npm-global", "packages": ["typescript@5"]}
+        )
+        with self.env(PATH=f"{fake_bin}:{os.environ['PATH']}"):
+            code, report = self.sync()
+        self.assertEqual(code, EXIT_OK, report.steps)
+        self.assertTrue((self.paths.bin / "typescript").exists())
+        code, report = self.sync()
+        self.assertEqual(self.actions(report), {"npm-globals": "skip"})
+
+    def test_auto_mode_backoff_and_notice(self) -> None:
+        self.add_archive_spec("hello", "1.0.0")
+        code, _ = self.sync(auto=True)
+        self.assertEqual(code, EXIT_OK)
+        self.assertIn("environment ready", self.paths.notice.read_text())
+        self.paths.applied.unlink()
+        code, report = self.sync(auto=True)  # within retry window: does nothing
+        self.assertEqual(report.steps, [])
+
+    def test_link_spec_and_conflicts(self) -> None:
+        mine = self.home / ".cache"
+        theirs = self.home / ".config" / "app"
+        theirs.mkdir(parents=True)
+        manifest.save_spec(
+            self.paths,
+            {
+                "name": "relocate",
+                "strategy": "link",
+                "create_target": True,
+                "links": {"~/.cache": "{root}/relocated/cache", "~/.config/app": "{root}/relocated/app"},
+            },
+        )
+        code, report = self.sync()
+        self.assertEqual(code, EXIT_OK)
+        self.assertEqual(os.readlink(mine), str(self.paths.root / "relocated" / "cache"))
+        self.assertTrue(theirs.is_dir() and not theirs.is_symlink())  # never clobbered
+        self.assertTrue(any("not a symlink" in w for w in report.warnings))
+
+    def test_env_sh_contents(self) -> None:
+        manifest.save_spec(self.paths, {"name": "vars", "strategy": "env", "expose": {"env": {"FOO": "it's {cache}"}}})
+        self.sync()
+        text = self.paths.env_sh.read_text()
+        self.assertIn("export FOO='it'\\''s " + str(self.paths.cache) + "'", text)
+        self.assertIn("NPM_CONFIG_CACHE", text)
+
+    def test_receipt_contents(self) -> None:
+        self.add_archive_spec("hello", "1.0.0")
+        self.sync()
+        receipt = json.loads((self.paths.receipts / "hello.json").read_text())
+        self.assertEqual(receipt["version"], "1.0.0")
+        self.assertEqual(receipt["verify"], "ok")
+
 
 if __name__ == "__main__":
     unittest.main()
