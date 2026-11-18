@@ -215,7 +215,7 @@ def topo_order(specs: dict[str, ToolSpec]) -> list[str]:
 
 def compute_generation(paths: Paths) -> str:
     parts = [f"schema={SCHEMA}"]
-    files = [paths.config_file, paths.env_file]
+    files = [paths.config_file, paths.env_file, paths.lock_file]
     if paths.tools_d.is_dir():
         files += sorted(paths.tools_d.glob("*.toml"))
     if (paths.repo / "scripts").is_dir():
