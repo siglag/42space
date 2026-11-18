@@ -7,13 +7,13 @@ import json
 import sys
 import time
 
-from .. import inbox, journal, manifest, scanners
+from .. import inbox, journal, manifest, scanners, vscode
 from ..config import load_config
 from ..fsutil import LockBusy, atomic_write, file_lock
 from ..inbox import Candidate
 from ..paths import Paths
 from ..ui import label, muted, success, warning
-from .common import ensure_initialized, run_sync
+from .common import ensure_initialized, record_change, run_sync
 
 
 def schedule_next_scan(paths: Paths, hours: float) -> None:
@@ -25,6 +25,8 @@ def describe(action: dict[str, str]) -> str:
         return f"42space add {action['target']}"
     if action.get("type") == "env_set":
         return f"42space env set {action['value']}"
+    if action.get("type") == "vscode_adopt":
+        return "move ~/.vscode/extensions to goinfre and track every extension"
     if action.get("type") == "add_url":
         return f"42space add {action['name']}@{action['version']} --url {action['url']}"
     return ""
@@ -76,6 +78,14 @@ def _apply(paths: Paths, action: dict[str, str]) -> bool:
         args = argparse.Namespace(tool=action["target"], url=None, binary=False, strip=1, bin=None,
                                   sha256=None, prefer_system=None, no_sync=True)
         return cmd_add(paths, args) == 0
+    if action["type"] == "vscode_adopt":
+        try:
+            adopted = vscode.adopt(paths)
+        except (RuntimeError, OSError) as caught:
+            print(warning(f"    {caught}"))
+            return False
+        record_change(paths, f"42space: adopt {len(adopted)} vscode extensions")
+        return True
     if action["type"] == "add_url":
         archive = bool(journal.ARCHIVE.search(action["url"]))
         args = argparse.Namespace(tool=f"{action['name']}@{action['version']}", url=action["url"], binary=not archive,
