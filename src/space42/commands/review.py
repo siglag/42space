@@ -7,7 +7,7 @@ import json
 import sys
 import time
 
-from .. import inbox, manifest, scanners
+from .. import inbox, journal, manifest, scanners
 from ..config import load_config
 from ..fsutil import LockBusy, atomic_write, file_lock
 from ..inbox import Candidate
@@ -25,6 +25,8 @@ def describe(action: dict[str, str]) -> str:
         return f"42space add {action['target']}"
     if action.get("type") == "env_set":
         return f"42space env set {action['value']}"
+    if action.get("type") == "add_url":
+        return f"42space add {action['name']}@{action['version']} --url {action['url']}"
     return ""
 
 
@@ -73,6 +75,11 @@ def _apply(paths: Paths, action: dict[str, str]) -> bool:
     if action["type"] == "add":
         args = argparse.Namespace(tool=action["target"], url=None, binary=False, strip=1, bin=None,
                                   sha256=None, prefer_system=None, no_sync=True)
+        return cmd_add(paths, args) == 0
+    if action["type"] == "add_url":
+        archive = bool(journal.ARCHIVE.search(action["url"]))
+        args = argparse.Namespace(tool=f"{action['name']}@{action['version']}", url=action["url"], binary=not archive,
+                                  strip=1, bin=None, sha256=None, prefer_system=None, no_sync=True)
         return cmd_add(paths, args) == 0
     if action["type"] == "env_set":
         return cmd_env(paths, argparse.Namespace(action="set", value=action["value"])) == 0
