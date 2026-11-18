@@ -191,6 +191,10 @@ fi
 """
 
 STALE_SH = r"""# 42space: this machine is behind the persistent manifest (generated).
+# Relocated caches are symlinks into goinfre: create their targets first.
+if [ -r "$_s42_s/targets" ] && [ -d "${_s42_r%/*}" ]; then
+  while IFS= read -r _s42_t; do [ -d "$_s42_t" ] || mkdir -p "$_s42_t" 2>/dev/null; done < "$_s42_s/targets"
+fi
 _s42_mode=background
 [ -r "$_s42_s/login_mode" ] && read -r _s42_mode < "$_s42_s/login_mode"
 case "$_s42_mode" in
