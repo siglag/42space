@@ -192,3 +192,48 @@ def plan(env: strategies.RunEnv, specs: dict[str, ToolSpec], order: list[str]) -
         else:
             steps.append(Step(name, "install", "not installed", prefix))
     return steps
+
+
+# -------------------------------------------------------------- executing ----
+def _prefetch(env: strategies.RunEnv, specs: dict[str, ToolSpec], steps: list[Step], workers: int) -> dict[str, BaseException]:
+    jobs: list[tuple[str, str, str | None]] = []
+    errors: dict[str, BaseException] = {}
+    for step in steps:
+        if step.action not in ("install", "repair"):
+            continue
+        spec = specs[step.name]
+        try:
+            for url, checksum in strategies.get(spec).artifacts(env, spec):
+                jobs.append((step.name, url, checksum))
+        except Exception as caught:  # noqa: BLE001 - reported per tool
+            errors[step.name] = caught
+    if not jobs:
+        return errors
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        futures = {pool.submit(download, url, env.paths.downloads, checksum): name for name, url, checksum in jobs}
+        for future, name in futures.items():
+            try:
+                future.result()
+            except Exception as caught:  # noqa: BLE001
+                errors.setdefault(name, caught)
+    return errors
+
+
+def _apply_step(env: strategies.RunEnv, spec: ToolSpec, step: Step) -> None:
+    strategy = strategies.get(spec)
+    prefix = strategy.install(env, spec)
+    try:
+        verify(env, spec, prefix)
+    except Exception:
+        if spec.strategy in ("archive", "binary"):
+            shutil.rmtree(prefix, ignore_errors=True)  # never activate a broken payload
+        raise
+    strategy.activate(env, spec, prefix)
+    write_receipt(env.paths, spec, prefix, "ok")
+    step.prefix = prefix
+
+
+def _clean_tmp(paths: Paths) -> None:
+    if paths.tmp.is_dir():
+        for entry in paths.tmp.iterdir():
+            remove_path(entry)
