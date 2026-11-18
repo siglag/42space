@@ -11,7 +11,7 @@ from pathlib import Path
 
 from helpers import Sandbox
 
-from space42 import shellfiles
+from space42 import manifest, shellfiles
 from space42 import sync as syncmod
 from space42.commands.common import ensure_initialized
 
@@ -44,6 +44,17 @@ class ShellTest(Sandbox):
                 self.assertTrue(lines[0].startswith(str(self.paths.bin) + ":"), lines[0])
                 self.assertEqual(lines[1], "hello v1.0.0")
                 self.assertEqual(lines[2], str(self.paths.cache / "npm"))
+
+    def test_lazy_function_loads_on_first_call(self) -> None:
+        self.prepare()
+        (self.home / "greet.sh").write_text('GREET_LOADED=1\ngreet() { echo "hello $*"; }\n')
+        manifest.save_spec(self.paths, {"name": "greeter", "strategy": "env",
+                                        "expose": {"lazy": {"greet": "{home}/greet.sh"}}})
+        syncmod.run(self.paths, out=lambda m: None)
+        for shell in SHELLS:
+            with self.subTest(shell=shell):
+                result = self.run_shell(shell, self.init_line() + '; echo "loaded=${GREET_LOADED:-no}"; greet a b; greet c')
+                self.assertEqual(result.stdout.splitlines(), ["loaded=no", "hello a b", "hello c"])
 
     def test_double_source_does_not_duplicate_path(self) -> None:
         self.prepare()
