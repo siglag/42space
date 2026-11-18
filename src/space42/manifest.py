@@ -114,6 +114,9 @@ def validate(data: dict[str, Any], origin: str = "") -> list[str]:
         errors.append(f"{where}link needs a [links] table")
     if not isinstance(data.get("requires", []), list):
         errors.append(f"{where}'requires' must be a list")
+    for function in data.get("expose", {}).get("lazy", {}):
+        if not re.match(r"^[A-Za-z_][A-Za-z0-9_-]*$", function):
+            errors.append(f"{where}invalid shell function name in expose.lazy: {function!r}")
     unknown_when = set(data.get("when", {})) - {"arch"}
     if unknown_when:
         errors.append(f"{where}unsupported 'when' keys: {', '.join(sorted(unknown_when))}")
