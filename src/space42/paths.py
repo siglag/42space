@@ -145,6 +145,12 @@ class Paths:
         for directory in (self.tools, self.receipts, self.downloads, self.tmp, self.locks):
             directory.mkdir(parents=True, exist_ok=True)
 
+    def templated(self, text: str) -> str:
+        """Replace machine paths with placeholders so values stay portable."""
+        for path, placeholder in ((self.root, "{root}"), (self.goinfre_user, "{goinfre}"), (self.home, "{home}")):
+            text = text.replace(str(path), placeholder)
+        return text
+
     def template_context(self) -> dict[str, str]:
         return {
             "home": str(self.home),

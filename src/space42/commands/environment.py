@@ -25,7 +25,7 @@ def cmd_env(paths: Paths, args) -> int:
         key, value = args.value.split("=", 1)
         if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", key) or key == "PATH":
             return fail(f"invalid variable name {key!r} (use `42space path add` for PATH)")
-        data["vars"][key] = value.replace(str(paths.root), "{root}")
+        data["vars"][key] = paths.templated(value)
     else:
         if not args.value or args.value not in data["vars"]:
             return fail(f"{args.value} is not managed")
@@ -44,7 +44,7 @@ def cmd_path(paths: Paths, args) -> int:
         return 0
     if not args.dir:
         return fail(f"usage: 42space path {args.action} <dir>")
-    entry = args.dir.replace(str(paths.root), "{root}").replace(str(paths.home), "{home}")
+    entry = paths.templated(args.dir)
     if args.action == "add":
         if entry not in data["path"]:
             data["path"].append(entry)
