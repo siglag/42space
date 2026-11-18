@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import approvals
 from .fsutil import OfflineError, atomic_symlink, download, extract, offline_forced
 from .manifest import ToolSpec, render
 from .paths import Paths
@@ -42,11 +43,12 @@ class RunEnv:
     def which(self, program: str) -> str | None:
         return shutil.which(program, path=self.subprocess_env()["PATH"])
 
-    def run(self, command: list[str], extra_env: dict[str, str] | None = None) -> None:
+    def run(self, command: list[str], extra_env: dict[str, str] | None = None, cwd: Path | None = None) -> None:
         self.log("$ " + " ".join(command))
         process = subprocess.run(
             command,
             check=False,
+            cwd=cwd,
             env=self.subprocess_env(extra_env),
             stdin=subprocess.DEVNULL,
             capture_output=True,
@@ -275,6 +277,40 @@ class UvPythonStrategy(Strategy):
         return len(self.bins(env, spec, prefix)) == len(self._versions(spec))
 
 
+class ScriptStrategy(Strategy):
+    """A user-written shell script, run only if its exact content is approved.
+    It gets $PREFIX (install target), $VERSION, $WORK (scratch dir) and $CACHE."""
+
+    name = "script"
+
+    def install(self, env: RunEnv, spec: ToolSpec) -> Path:
+        content = (env.paths.repo / spec.data["script"]).read_text()
+        if not approvals.is_approved(env.paths, spec.name, content):
+            raise RuntimeError(f"script not approved: run `42space recipe approve {spec.name}`")
+        if offline_forced():
+            raise OfflineError("offline: script recipes may need the network")
+        final = self.prefix(env, spec)
+        if final.exists():
+            shutil.rmtree(final)
+        final.mkdir(parents=True)
+        work = Path(tempfile.mkdtemp(prefix=f"{spec.name}.", dir=env.paths.tmp))
+        try:
+            script = work / "recipe.sh"
+            script.write_text(content)  # run exactly what was checked
+            extra = {"PREFIX": str(final), "VERSION": spec.version, "WORK": str(work),
+                     "CACHE": str(env.paths.cache), "TMPDIR": str(work)}
+            env.run(["/bin/sh", "-e", str(script)], extra, cwd=work)
+        except BaseException:
+            shutil.rmtree(final, ignore_errors=True)
+            raise
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        return final
+
+    def activate(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> None:
+        atomic_symlink(prefix.name, prefix.parent / "current")
+
+
 class EnvStrategy(Strategy):
     """Only contributes env vars / PATH entries / links."""
 
@@ -308,6 +344,7 @@ STRATEGY_TABLE: dict[str, Strategy] = {
         UvPythonStrategy(),
         EnvStrategy(),
         LinkStrategy(),
+        ScriptStrategy(),
     )
 }
 
