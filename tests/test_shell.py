@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import time
 import unittest
+from pathlib import Path
 
 from helpers import Sandbox
 
@@ -74,6 +75,33 @@ class ShellTest(Sandbox):
                 result = self.run_shell(shell, self.init_line() + "; echo alive")
                 self.assertEqual(result.returncode, 0)
                 self.assertIn("alive", result.stdout)
+
+    def test_due_scan_runs_in_background(self) -> None:
+        self.prepare()
+        syncmod.run(self.paths, out=lambda m: None)
+        launcher = self.paths.launcher
+        launcher.parent.mkdir(parents=True, exist_ok=True)
+        src = Path(__file__).resolve().parent.parent / "src"
+        launcher.write_text(f'#!/bin/sh\nPYTHONPATH="{src}" exec python3 -m space42 "$@"\n')
+        launcher.chmod(0o755)
+        next_scan = self.paths.shell_dir / "next_scan"
+        next_scan.write_text("0\n")
+        for shell in SHELLS:
+            with self.subTest(shell=shell):
+                next_scan.write_text("0\n")
+                self.assertEqual(self.run_shell(shell, self.init_line()).stderr, "")
+                deadline = time.time() + 15
+                while time.time() < deadline and next_scan.read_text().strip() == "0":
+                    time.sleep(0.2)
+                self.assertGreater(int(next_scan.read_text()), time.time())
+
+    def test_notice_is_shown_once(self) -> None:
+        self.prepare()
+        syncmod.run(self.paths, out=lambda m: None)
+        self.paths.notice.write_text("42space: hello\n")
+        for shell in SHELLS[:1]:
+            self.assertIn("42space: hello", self.run_shell(shell, self.init_line()).stderr)
+            self.assertEqual(self.run_shell(shell, self.init_line()).stderr, "")
 
     def test_completion_scripts_parse(self) -> None:
         for shell, text in (("bash", shellfiles.completion_bash()), ("zsh", shellfiles.completion_zsh())):
