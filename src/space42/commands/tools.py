@@ -1,0 +1,187 @@
+"""add, remove, gc."""
+
+from __future__ import annotations
+
+import copy
+import re
+from pathlib import Path
+
+from .. import catalog, machine, manifest, strategies, vscode
+from ..fsutil import OfflineError, download, fetch_text, human_bytes, remove_path
+from ..paths import Paths
+from ..ui import fail, muted, success, warning
+from .common import ensure_initialized, record_change, run_sync
+
+
+def _pin_checksum(paths: Paths, data: dict, facts: dict) -> str:
+    spec = manifest.ToolSpec(data)
+    env = strategies.RunEnv(paths=paths, facts=facts)
+    context = env.context(spec)
+    url = manifest.render(spec.source["url"], context)
+    print(muted(f"downloading {url}"))
+    digest = download(url, paths.downloads).name
+    checksums_url = spec.source.get("checksums_url")
+    if checksums_url:
+        listing = fetch_text(manifest.render(checksums_url, context))
+        filename = url.rsplit("/", 1)[-1]
+        official = next((line.split()[0] for line in listing.splitlines() if line.strip().endswith(filename)), None)
+        if official is None:
+            raise RuntimeError(f"{filename} not listed in {checksums_url}")
+        if official != digest:
+            raise RuntimeError(f"checksum mismatch against upstream list: {official} != {digest}")
+        print(muted(f"sha256 verified against upstream checksums: {digest[:16]}…"))
+    else:
+        print(warning(f"sha256 pinned on first use: {digest[:16]}… (no upstream checksum list)"))
+    return digest
+
+
+def _add_package(paths: Paths, name: str, strategy: str, package: str, requires: list[str], new: dict | None = None) -> str:
+    data = manifest.read_spec_data(paths, name) or new or {
+        "name": name, "kind": "packages", "strategy": strategy, "packages": [],
+    }
+    if package in data["packages"]:
+        print(muted(f"{package} is already in {name}"))
+        return name
+    data["packages"] = sorted(set(data["packages"]) | {package})
+    if requires:
+        data["requires"] = requires
+    manifest.save_spec(paths, data)
+    return name
+
+
+def cmd_add(paths: Paths, args) -> int:
+    ensure_initialized(paths)
+    target: str = args.tool
+    facts = machine.facts()
+    try:
+        if target.startswith("npm:"):
+            requires = ["node"] if manifest.read_spec_data(paths, "node") else []
+            name = _add_package(paths, "npm-globals", "npm-global", target[4:], requires)
+            message = f"42space: add npm package {target[4:]}"
+        elif target.startswith("vscode:"):
+            name = _add_package(paths, vscode.SPEC_NAME, "vscode-ext", target[7:], [], vscode.new_spec())
+            message = f"42space: add vscode extension {target[7:]}"
+        elif target.startswith("uv:"):
+            requires = ["uv"] if manifest.read_spec_data(paths, "uv") else []
+            name = _add_package(paths, "uv-tools", "uv-tool", target[3:], requires)
+            message = f"42space: add uv tool {target[3:]}"
+        elif re.match(r"^python@\d+\.\d+(\.\d+)?$", target):
+            version = target.split("@", 1)[1]
+            data = manifest.read_spec_data(paths, "python") or {
+                "name": "python", "kind": "runtime", "strategy": "uv-python", "versions": [],
+            }
+            data["versions"] = sorted(set(map(str, data["versions"])) | {version})
+            if manifest.read_spec_data(paths, "uv"):
+                data["requires"] = ["uv"]  # use the managed uv, not whatever the machine has
+            manifest.save_spec(paths, data)
+            name, message = "python", f"42space: add python {version}"
+        else:
+            name, _, version = target.partition("@")
+            if not version:
+                return fail(f"a version is required: 42space add {name}@<version>")
+            if args.url:
+                data = {
+                    "kind": "cli",
+                    "strategy": "binary" if args.binary else "archive",
+                    "source": {"url": args.url.replace(version, "{version}")},
+                }
+                if not args.binary:
+                    data["source"]["strip"] = args.strip
+                    data["expose"] = {"bin": args.bin} if args.bin else {"bin_dirs": ["bin"]}
+                elif args.bin:
+                    data["source"]["rename"] = Path(args.bin[0]).name
+            elif name in catalog.CATALOG:
+                data = copy.deepcopy(catalog.CATALOG[name])
+                data.pop("detect", None)  # scanner/upgrade metadata stays in the catalog
+                data.pop("latest", None)
+            else:
+                known = ", ".join(sorted(catalog.CATALOG))
+                return fail(f"no built-in recipe for {name!r} (known: {known}); pass --url to describe it")
+            data = {"name": name, "version": version, **data}
+            if args.prefer_system:
+                data["prefer_system"] = args.prefer_system
+            data["meta"] = {"added": machine.now(), "added_on": facts["hostname"]}
+            data["source"]["sha256"] = {facts["arch"]: args.sha256 or _pin_checksum(paths, data, facts)}
+            manifest.save_spec(paths, data)
+            message = f"42space: add {name} {version}"
+    except (OfflineError, RuntimeError, manifest.ManifestError) as caught:
+        return fail(str(caught))
+    print(f"{success('added')} {name} → {manifest.spec_file(paths, name)}")
+    record_change(paths, message)
+    if args.no_sync:
+        return 0
+    return run_sync(paths, verbose=False)
+
+
+def cmd_remove(paths: Paths, args) -> int:
+    file = manifest.spec_file(paths, args.tool)
+    if args.tool.startswith(("npm:", "uv:", "vscode:")):
+        kind, package = args.tool.split(":", 1)
+        name = {"npm": "npm-globals", "uv": "uv-tools", "vscode": vscode.SPEC_NAME}[kind]
+        data = manifest.read_spec_data(paths, name)
+        if not data or package not in data.get("packages", []):
+            return fail(f"{package} is not managed")
+        data["packages"].remove(package)
+        manifest.save_spec(paths, data)
+        print(f"{success('removed')} {package} from {name} {muted('(installed files stay until reinstall)')}")
+    elif file.exists():
+        file.unlink()
+        (paths.receipts / f"{args.tool}.json").unlink(missing_ok=True)
+        print(f"{success('removed')} {args.tool} {muted('(files stay until `42space gc`)')}")
+    else:
+        return fail(f"{args.tool} is not managed")
+    record_change(paths, f"42space: remove {args.tool}")
+    return run_sync(paths, quiet=True) if paths.goinfre_available() else 0
+
+
+def _size(item: Path) -> int:
+    if item.is_file():
+        return item.stat().st_size
+    return sum(f.stat().st_size for f in item.rglob("*") if f.is_file() and not f.is_symlink())
+
+
+def cmd_gc(paths: Paths, args) -> int:
+    if not paths.goinfre_available() or not paths.tools.is_dir():
+        print("nothing to collect")
+        return 0
+    specs = manifest.load_specs(paths)
+    env = strategies.RunEnv(paths=paths, facts=machine.facts())
+    keep: set[Path] = set()
+    referenced: set[str] = set()
+    for spec in specs.values():
+        keep.add(strategies.get(spec).prefix(env, spec).resolve())
+        previous = spec.data.get("meta", {}).get("previous", {})
+        if previous.get("version"):
+            keep.add((paths.tools / spec.name / str(previous["version"])).resolve())  # instant rollback
+        for checksum in (spec.source.get("sha256"), previous.get("sha256")):
+            if isinstance(checksum, dict):
+                referenced |= set(checksum.values())
+            elif checksum:
+                referenced.add(checksum)
+    shared = {"npm-global", "uv-tools", "uv-python"}
+    garbage: list[Path] = []
+    for tool_dir in sorted(paths.tools.iterdir()):
+        if tool_dir.name in shared or not tool_dir.is_dir():
+            continue
+        for version_dir in sorted(tool_dir.iterdir()):
+            if version_dir.name != "current" and version_dir.resolve() not in keep:
+                garbage.append(version_dir)
+    for file in sorted(paths.downloads.glob("*")):
+        if file.is_file() and file.name not in referenced:
+            garbage.append(file)
+    quarantine = paths.downloads / "quarantine"
+    if quarantine.is_dir():
+        garbage.append(quarantine)
+    total = 0
+    for item in garbage:
+        size = _size(item)
+        total += size
+        print(f"  {'would remove' if args.dry_run else 'removed'} {item} {muted(human_bytes(size))}")
+        if not args.dry_run:
+            remove_path(item)
+            parent = item.parent
+            if parent.parent == paths.tools and not [p for p in parent.iterdir() if p.name != "current"]:
+                remove_path(parent)
+    print(f"{human_bytes(total)} {'reclaimable' if args.dry_run else 'reclaimed'}")
+    return 0
+
