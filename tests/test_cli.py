@@ -1,0 +1,113 @@
+from __future__ import annotations
+
+import contextlib
+import io
+import subprocess
+import tomllib
+
+from helpers import Sandbox
+
+from space42 import cli, gitsync, manifest
+
+
+class CliTest(Sandbox):
+    def cli(self, *argv: str) -> tuple[int, str]:
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(buffer):
+            code = cli.main(list(argv))
+        return code, buffer.getvalue()
+
+    def test_add_custom_archive_pins_checksum_and_installs(self) -> None:
+        url, digest = self.make_tool_archive("hello", "1.2.3")
+        code, out = self.cli("add", "hello@1.2.3", "--url", url.replace("{version}", "1.2.3"), "--bin", "bin/hello")
+        self.assertEqual(code, 0, out)
+        data = manifest.read_spec_data(self.paths, "hello")
+        self.assertEqual(data["source"]["url"], url)  # version templated back
+        self.assertIn(digest, data["source"]["sha256"].values())
+        self.assertTrue((self.paths.bin / "hello").exists())
+        self.assertIn("pinned on first use", out)
+
+    def test_add_commits_to_env_repo(self) -> None:
+        if not gitsync.available():
+            self.skipTest("git missing")
+        url, _ = self.make_tool_archive("hello", "1.0.0")
+        self.cli("add", "hello@1.0.0", "--url", url.replace("{version}", "1.0.0"), "--no-sync")
+        log = subprocess.run(["git", "-C", str(self.paths.repo), "log", "--oneline"], capture_output=True, text=True, check=False)
+        self.assertIn("add hello 1.0.0", log.stdout)
+
+    def test_env_and_path_commands(self) -> None:
+        self.assertEqual(self.cli("env", "set", "EDITOR=nvim")[0], 0)
+        self.assertEqual(self.cli("path", "add", f"{self.home}/scripts")[0], 0)
+        data = tomllib.loads(self.paths.env_file.read_text())
+        self.assertEqual(data["vars"], {"EDITOR": "nvim"})
+        self.assertEqual(data["path"], ["{home}/scripts"])
+        env_sh = self.paths.env_sh.read_text()
+        self.assertIn("export EDITOR='nvim'", env_sh)
+        self.assertIn(f"{self.home}/scripts", env_sh)
+        self.assertEqual(self.cli("env", "unset", "EDITOR")[0], 0)
+        self.assertNotIn("EDITOR", self.paths.env_sh.read_text())
+
+    def test_package_add_and_remove(self) -> None:
+        self.cli("add", "npm:typescript", "--no-sync")
+        self.cli("add", "npm:eslint", "--no-sync")
+        self.assertEqual(manifest.read_spec_data(self.paths, "npm-globals")["packages"], ["eslint", "typescript"])
+        self.cli("remove", "npm:eslint")
+        self.assertEqual(manifest.read_spec_data(self.paths, "npm-globals")["packages"], ["typescript"])
+
+    def test_shell_install_uninstall_round_trip(self) -> None:
+        zshrc = self.home / ".zshrc"
+        bashrc = self.home / ".bashrc"
+        zshrc.write_text("alias a=b\n")
+        bashrc.write_text("export X=1\n[[ $- == *i* ]] && exec zsh\n")
+        self.assertEqual(self.cli("shell", "install")[0], 0)
+        self.assertIn("42space", zshrc.read_text())
+        self.assertLess(bashrc.read_text().index("42space"), bashrc.read_text().index("exec zsh"))
+        self.assertEqual(self.cli("shell", "install")[1].strip(), "shell integration already installed")
+        self.cli("disable")
+        self.assertEqual(zshrc.read_text(), "alias a=b\n")
+        self.assertEqual(bashrc.read_text(), "export X=1\n[[ $- == *i* ]] && exec zsh\n")
+        self.assertTrue(list(self.paths.backups.glob(".zshrc.*")))
+
+    def test_migrate_v1(self) -> None:
+        self.paths.repo.mkdir(parents=True)
+        self.paths.v1_state.write_text('{"machine_root": "/goinfre/student/42space", "enabled": true}')
+        zshrc = self.home / ".zshrc"
+        zshrc.write_text(
+            "# 42space: npm global bin\n"
+            f'export PATH="{self.goinfre}/42space/npm-global/bin:$PATH"\n'
+            "# 42space: completion\n"
+            'eval "$(42space --completion zsh)"\n'
+        )
+        code, out = self.cli("migrate", "--yes")
+        self.assertEqual(code, 0, out)
+        text = zshrc.read_text()
+        self.assertEqual(text.count("# 42space-migrated: "), 4)
+        self.assertIn("# >>> 42space >>>", text)
+        self.assertFalse(self.paths.v1_state.exists())
+        self.assertTrue((self.paths.state_dir / "state.v1.json").exists())
+
+    def test_status_and_doctor_run(self) -> None:
+        self.add_archive_spec("hello", "1.0.0")
+        code, out = self.cli("status")
+        self.assertEqual(code, 0, out)
+        self.assertIn("missing", out)
+        self.cli("sync")
+        code, out = self.cli("status")
+        self.assertIn("installed", out)
+        code, out = self.cli("doctor")
+        self.assertIn("manifest", out)
+
+    def test_gc_removes_unused_versions(self) -> None:
+        self.add_archive_spec("hello", "1.0.0")
+        self.cli("sync")
+        self.add_archive_spec("hello", "2.0.0")
+        self.cli("sync")
+        code, out = self.cli("gc")
+        self.assertEqual(code, 0, out)
+        self.assertFalse((self.paths.tools / "hello" / "1.0.0").exists())
+        self.assertTrue((self.paths.tools / "hello" / "2.0.0").exists())
+
+    def test_legacy_completion_flag(self) -> None:
+        code, out = self.cli("--completion", "zsh")
+        self.assertEqual(code, 0)
+        self.assertIn("compdef _42space 42space", out)
