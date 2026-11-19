@@ -1,0 +1,110 @@
+"""Read-only diagnostics."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import stat
+from pathlib import Path
+
+from . import gitsync, machine, manifest
+from .config import load_config
+from .legacy import plan_migration
+from .manifest import render
+from .paths import Paths
+from .shellfiles import blocks_installed
+
+OK, WARN, FAIL = "ok", "warn", "fail"
+
+
+def home_usage(paths: Paths) -> tuple[int, int, float]:
+    usage = shutil.disk_usage(paths.home)
+    return usage.used, usage.total, usage.used * 100 / usage.total if usage.total else 0.0
+
+
+def run(paths: Paths) -> list[tuple[str, str, str]]:
+    checks: list[tuple[str, str, str]] = []
+    add = checks.append
+
+    if paths.goinfre_available():
+        add((OK, "goinfre", str(paths.goinfre_user)))
+    else:
+        add((FAIL, "goinfre", f"{paths.goinfre_user} missing or not writable"))
+
+    try:
+        cfg = load_config(paths)
+        specs = manifest.load_specs(paths)
+        manifest.topo_order(specs)
+        add((OK, "manifest", f"{len(specs)} tool(s) in {paths.tools_d}"))
+    except (ValueError, manifest.ManifestError) as caught:
+        add((FAIL, "manifest", str(caught)))
+        cfg, specs = None, {}
+
+    generation = manifest.compute_generation(paths)
+    applied = machine.applied_generation(paths)
+    if applied == generation:
+        add((OK, "machine", f"{machine.hostname()} up to date"))
+    elif applied:
+        add((WARN, "machine", "behind the manifest; run `42space sync`"))
+    else:
+        add((WARN, "machine", "never synced on this machine; run `42space sync`"))
+
+    if paths.launcher.exists():
+        text = paths.launcher.read_text(errors="replace")
+        if "42space launcher" in text:
+            add((OK, "launcher", str(paths.launcher)))
+        else:
+            add((WARN, "launcher", f"{paths.launcher} is the old pip shim; run ./install.sh from the repo"))
+    else:
+        add((WARN, "launcher", f"{paths.launcher} not found"))
+
+    installed = blocks_installed(paths)
+    for file, present in installed.items():
+        add((OK if present else WARN, "shell", f"{file.name}: {'integrated' if present else 'not integrated (42space shell install)'}"))
+
+    migration = plan_migration(paths)
+    if migration.move_state or migration.rc_changes:
+        add((WARN, "v1 leftovers", "42space v1 state or rc lines found; run `42space migrate`"))
+
+    path_dirs = [d for d in os.environ.get("PATH", "").split(os.pathsep) if d]
+    if str(paths.bin) in path_dirs and cfg is not None:
+        context = paths.template_context()
+        for name, policy in cfg.get("policies", {}).items():
+            if not policy.get("enabled", True):
+                continue
+            for key, value in render(policy.get("env", {}), context).items():
+                actual = os.environ.get(key)
+                if actual is not None and actual != value:
+                    add((WARN, "override", f"{key}={actual} (policy {name} wants {value}); set later in an rc file?"))
+    npm_bins = [d for d in path_dirs if d.rstrip("/").endswith("npm-global/bin")]
+    if len(set(npm_bins)) > 1:
+        add((WARN, "PATH", "multiple npm global bins: " + ", ".join(dict.fromkeys(npm_bins))))
+    for directory in dict.fromkeys(path_dirs):
+        try:
+            mode = os.stat(directory).st_mode
+        except OSError:
+            continue
+        if mode & (stat.S_IWGRP | stat.S_IWOTH) and not mode & stat.S_ISVTX:
+            add((FAIL, "PATH", f"{directory} is group/world-writable"))
+
+    for directory in (paths.home / ".local" / "bin", paths.home / "bin"):
+        if directory.is_dir():
+            for entry in sorted(directory.iterdir()):
+                if entry.is_symlink() and not entry.exists():
+                    add((WARN, "dangling", f"{entry} → {os.readlink(entry)}"))
+
+    used, total, percent = home_usage(paths)
+    limits = (cfg or {}).get("storage", {"home_warn_pct": 80, "home_block_pct": 95})
+    level = FAIL if percent >= limits["home_block_pct"] else WARN if percent >= limits["home_warn_pct"] else OK
+    add((level, "HOME", f"{percent:.0f}% used ({used / 2**30:.1f}G of {total / 2**30:.1f}G)"))
+
+    for name in specs:
+        receipt = machine.read_json(paths.receipts / f"{name}.json")
+        if receipt is None:
+            add((WARN, "tool", f"{name}: not installed on this machine"))
+        elif not Path(receipt.get("path", "/nonexistent")).exists():
+            add((FAIL, "tool", f"{name}: receipt exists but files are gone"))
+
+    remote = gitsync.remote_url(paths)
+    add((OK if remote else WARN, "remote", remote or "no git remote (42space remote set <url>)"))
+    return checks

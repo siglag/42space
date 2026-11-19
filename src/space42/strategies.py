@@ -1,0 +1,471 @@
+"""Install strategies. Each one knows where a tool lives, how to install it,
+how to check it cheaply and which executables it exposes."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from . import approvals, lockfile
+from .fsutil import OfflineError, atomic_symlink, download, extract, offline_forced
+from .manifest import ToolSpec, render
+from .paths import Paths
+
+
+@dataclass
+class RunEnv:
+    paths: Paths
+    facts: dict[str, Any]
+    log: Callable[[str], None] = lambda message: None
+    extra_path: list[str] = field(default_factory=list)
+
+    def context(self, spec: ToolSpec | None = None) -> dict[str, str]:
+        context = self.paths.template_context()
+        if spec is not None:
+            arch = self.facts.get("arch", "")
+            arch_map = spec.source.get("arch_map", {})
+            context.update(name=spec.name, version=spec.version, arch=arch_map.get(arch, arch))
+        return context
+
+    def subprocess_env(self, extra: dict[str, str] | None = None) -> dict[str, str]:
+        env = dict(os.environ)
+        env["PATH"] = os.pathsep.join(self.extra_path + [env.get("PATH", "")])
+        env.update(extra or {})
+        return env
+
+    def which(self, program: str) -> str | None:
+        return shutil.which(program, path=self.subprocess_env()["PATH"])
+
+    def run(self, command: list[str], extra_env: dict[str, str] | None = None, cwd: Path | None = None) -> None:
+        self.log("$ " + " ".join(command))
+        process = subprocess.run(
+            command,
+            check=False,
+            cwd=cwd,
+            env=self.subprocess_env(extra_env),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+        )
+        if process.returncode != 0:
+            tail = (process.stderr or process.stdout).strip().splitlines()[-8:]
+            raise RuntimeError(f"{command[0]} exited with {process.returncode}\n    " + "\n    ".join(tail))
+
+
+def _executables(directory: Path) -> dict[str, Path]:
+    found: dict[str, Path] = {}
+    if directory.is_dir():
+        for entry in sorted(directory.iterdir()):
+            if entry.is_file() and os.access(entry, os.X_OK):
+                found[entry.name] = entry
+    return found
+
+
+class Strategy:
+    name = ""
+    network = True
+
+    def prefix(self, env: RunEnv, spec: ToolSpec) -> Path:
+        return env.paths.tools / spec.name / (spec.version or "default")
+
+    def artifacts(self, env: RunEnv, spec: ToolSpec) -> list[tuple[str, str | None]]:
+        return []
+
+    def install(self, env: RunEnv, spec: ToolSpec) -> Path:
+        raise NotImplementedError
+
+    def activate(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> None:
+        pass
+
+    def check(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> bool:
+        return prefix.exists() and all(path.exists() for path in self.bins(env, spec, prefix).values())
+
+    def resolved(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> dict[str, str]:
+        """Exact package versions installed, for the lock file (package sets only)."""
+        return {}
+
+    def bins(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> dict[str, Path]:
+        expose = spec.expose
+        found: dict[str, Path] = {}
+        for directory in expose.get("bin_dirs", []):
+            found.update(_executables(prefix / directory))
+        for relative in expose.get("bin", []):
+            path = prefix / relative
+            found[path.name] = path
+        return found
+
+
+class ArchiveStrategy(Strategy):
+    name = "archive"
+
+    def artifacts(self, env: RunEnv, spec: ToolSpec) -> list[tuple[str, str | None]]:
+        source = spec.source
+        url = render(source["url"], env.context(spec))
+        checksum = source.get("sha256")
+        if isinstance(checksum, dict):
+            checksum = checksum.get(env.facts.get("arch", ""))
+        if not checksum:
+            raise RuntimeError(
+                f"no sha256 pinned for {spec.name} on {env.facts.get('arch')}; "
+                f"re-run `42space add` or set source.sha256 in {spec.path}"
+            )
+        return [(url, checksum)]
+
+    def _payload(self, env: RunEnv, spec: ToolSpec, staging: Path, archive: Path) -> None:
+        extract(archive, staging, int(spec.source.get("strip", 0)))
+
+    def install(self, env: RunEnv, spec: ToolSpec) -> Path:
+        (url, checksum), = self.artifacts(env, spec)
+        archive = download(url, env.paths.downloads, checksum)
+        final = self.prefix(env, spec)
+        if final.exists():
+            shutil.rmtree(final)  # no valid receipt: leftover from an older recipe
+        final.parent.mkdir(parents=True, exist_ok=True)
+        staging = Path(tempfile.mkdtemp(prefix=f"{spec.name}.", dir=env.paths.tmp))
+        try:
+            self._payload(env, spec, staging, archive)
+            os.rename(staging, final)
+        except BaseException:
+            shutil.rmtree(staging, ignore_errors=True)
+            raise
+        return final
+
+    def activate(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> None:
+        atomic_symlink(prefix.name, prefix.parent / "current")
+
+
+class BinaryStrategy(ArchiveStrategy):
+    name = "binary"
+
+    def _binary_name(self, env: RunEnv, spec: ToolSpec) -> str:
+        if spec.source.get("rename"):
+            return spec.source["rename"]
+        url = render(spec.source["url"], env.context(spec))
+        return url.rstrip("/").rsplit("/", 1)[-1]
+
+    def _payload(self, env: RunEnv, spec: ToolSpec, staging: Path, archive: Path) -> None:
+        target = staging / self._binary_name(env, spec)
+        shutil.copyfile(archive, target)
+        os.chmod(target, 0o755)
+
+    def bins(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> dict[str, Path]:
+        found = super().bins(env, spec, prefix)
+        if not found:
+            name = self._binary_name(env, spec)
+            found[name] = prefix / name
+        return found
+
+
+def _package_name(spec_string: str) -> str:
+    """'@scope/pkg@1.2' -> '@scope/pkg', 'ruff==0.6' -> 'ruff'."""
+    if spec_string.startswith("@"):
+        scope, _, rest = spec_string[1:].partition("/")
+        return "@" + scope + "/" + rest.split("@", 1)[0]
+    return re.split(r"[@=<>~!\[ ]", spec_string, maxsplit=1)[0]
+
+
+def _unpinned(spec_string: str) -> bool:
+    return _package_name(spec_string) == spec_string
+
+
+def _npm_version(prefix: Path, name: str) -> str | None:
+    try:
+        return json.loads((prefix / "lib" / "node_modules" / name / "package.json").read_text()).get("version")
+    except (OSError, ValueError):
+        return None
+
+
+class NpmGlobalStrategy(Strategy):
+    name = "npm-global"
+
+    def _wanted(self, env: RunEnv, spec: ToolSpec) -> list[str]:
+        locked = lockfile.get(env.paths, spec.name)
+        return [f"{p}@{locked[p]}" if _unpinned(p) and p in locked else p for p in spec.packages]
+
+    def prefix(self, env: RunEnv, spec: ToolSpec) -> Path:
+        return Path(render(spec.data.get("prefix", "{tools}/npm-global"), env.context(spec)))
+
+    def install(self, env: RunEnv, spec: ToolSpec) -> Path:
+        prefix = self.prefix(env, spec)
+        if not spec.packages:
+            prefix.mkdir(parents=True, exist_ok=True)
+            return prefix
+        if offline_forced():
+            raise OfflineError("offline: npm needs the network")
+        npm = env.which("npm")
+        if npm is None:
+            raise RuntimeError("npm not found; add node first (42space add node@<version>)")
+        env.run(
+            [npm, "install", "--global", "--prefix", str(prefix), "--no-fund", "--no-audit", *self._wanted(env, spec)],
+            {"NPM_CONFIG_CACHE": str(env.paths.cache / "npm")},
+        )
+        return prefix
+
+    def check(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> bool:
+        locked = lockfile.get(env.paths, spec.name)
+        for package in spec.packages:
+            version = _npm_version(prefix, _package_name(package))
+            if version is None or (_unpinned(package) and package in locked and locked[package] != version):
+                return False
+        return True
+
+    def resolved(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> dict[str, str]:
+        names = [_package_name(p) for p in spec.packages]
+        return {name: version for name in names if (version := _npm_version(prefix, name))}
+
+    def bins(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> dict[str, Path]:
+        return _executables(prefix / "bin")
+
+
+def _normalize(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _uv_version(prefix: Path, name: str) -> str | None:
+    """Version from the tool venv's dist-info (no subprocess)."""
+    wanted = _normalize(name)
+    for dist in (prefix / "tools" / wanted).glob("lib/python*/site-packages/*.dist-info"):
+        project, _, version = dist.name[: -len(".dist-info")].rpartition("-")
+        if _normalize(project) == wanted:
+            return version
+    return None
+
+
+class UvToolStrategy(Strategy):
+    name = "uv-tool"
+
+    def prefix(self, env: RunEnv, spec: ToolSpec) -> Path:
+        return Path(render(spec.data.get("prefix", "{tools}/uv-tools"), env.context(spec)))
+
+    def _env(self, env: RunEnv, prefix: Path) -> dict[str, str]:
+        return {
+            "UV_TOOL_DIR": str(prefix / "tools"),
+            "UV_TOOL_BIN_DIR": str(prefix / "bin"),
+            "UV_CACHE_DIR": str(env.paths.cache / "uv"),
+            "UV_PYTHON_INSTALL_DIR": str(env.paths.tools / "uv-python"),
+        }
+
+    def install(self, env: RunEnv, spec: ToolSpec) -> Path:
+        prefix = self.prefix(env, spec)
+        prefix.mkdir(parents=True, exist_ok=True)
+        if not spec.packages:
+            return prefix
+        if offline_forced():
+            raise OfflineError("offline: uv needs the network")
+        uv = env.which("uv")
+        if uv is None:
+            raise RuntimeError("uv not found in PATH")
+        locked = lockfile.get(env.paths, spec.name)
+        for package in spec.packages:
+            if _unpinned(package) and package in locked:
+                args = [f"{package}=={locked[package]}"]
+            else:
+                args = ["--upgrade", package] if _unpinned(package) else [package]
+            env.run([uv, "tool", "install", "--quiet", *args], self._env(env, prefix))
+        return prefix
+
+    def check(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> bool:
+        locked = lockfile.get(env.paths, spec.name)
+        for package in spec.packages:
+            name = _package_name(package)
+            if not (prefix / "tools" / _normalize(name)).exists():
+                return False
+            if _unpinned(package) and package in locked and _uv_version(prefix, name) != locked[package]:
+                return False
+        return True
+
+    def resolved(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> dict[str, str]:
+        names = [_package_name(p) for p in spec.packages]
+        return {name: version for name in names if (version := _uv_version(prefix, name))}
+
+    def bins(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> dict[str, Path]:
+        found: dict[str, Path] = {}
+        bin_dir = prefix / "bin"
+        if bin_dir.is_dir():
+            for entry in sorted(bin_dir.iterdir()):
+                if os.access(entry, os.X_OK):
+                    found[entry.name] = entry
+        return found
+
+
+def _vscode_index(prefix: Path) -> dict[str, str]:
+    """{extension id: version} from VS Code's own extensions.json."""
+    try:
+        entries = json.loads((prefix / "extensions.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    return {e["identifier"]["id"].lower(): e.get("version", "") for e in entries if "identifier" in e}
+
+
+class VscodeExtensionStrategy(Strategy):
+    """VS Code extensions installed into goinfre; ~/.vscode/extensions links there."""
+
+    name = "vscode-ext"
+
+    def prefix(self, env: RunEnv, spec: ToolSpec) -> Path:
+        return Path(render(spec.data.get("prefix", "{tools}/vscode-extensions"), env.context(spec)))
+
+    def install(self, env: RunEnv, spec: ToolSpec) -> Path:
+        prefix = self.prefix(env, spec)
+        prefix.mkdir(parents=True, exist_ok=True)
+        missing = self._missing(env, spec, prefix)
+        if not missing:
+            return prefix
+        if offline_forced():
+            raise OfflineError("offline: extensions come from the marketplace")
+        code = env.which("code") or env.which("codium")
+        if code is None:
+            raise RuntimeError("VS Code CLI (code) not found in PATH")
+        for extension in missing:
+            env.run([code, "--extensions-dir", str(prefix), "--install-extension", extension, "--force"])
+        return prefix
+
+    def _missing(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> list[str]:
+        installed = _vscode_index(prefix)
+        locked = {k.lower(): v for k, v in lockfile.get(env.paths, spec.name).items()}
+        missing = []
+        for extension in spec.packages:
+            name = _package_name(extension).lower()
+            pinned = locked.get(name) if _unpinned(extension) else None
+            if name not in installed or (pinned and installed[name] != pinned):
+                missing.append(f"{extension}@{pinned}" if pinned else extension)
+        return missing
+
+    def check(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> bool:
+        return prefix.is_dir() and not self._missing(env, spec, prefix)
+
+    def resolved(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> dict[str, str]:
+        installed = _vscode_index(prefix)
+        names = {_package_name(p).lower(): _package_name(p) for p in spec.packages}
+        return {names[k]: v for k, v in installed.items() if k in names and v}
+
+    def bins(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> dict[str, Path]:
+        return {}
+
+
+class UvPythonStrategy(Strategy):
+    name = "uv-python"
+
+    def _versions(self, spec: ToolSpec) -> list[str]:
+        versions = spec.data.get("versions") or [spec.version]
+        return [str(v) for v in versions]
+
+    def prefix(self, env: RunEnv, spec: ToolSpec) -> Path:
+        return Path(render(spec.data.get("prefix", "{tools}/uv-python"), env.context(spec)))
+
+    def install(self, env: RunEnv, spec: ToolSpec) -> Path:
+        prefix = self.prefix(env, spec)
+        prefix.mkdir(parents=True, exist_ok=True)
+        if offline_forced():
+            raise OfflineError("offline: uv needs the network")
+        uv = env.which("uv")
+        if uv is None:
+            raise RuntimeError("uv not found in PATH")
+        env.run(
+            [uv, "python", "install", *self._versions(spec)],
+            {"UV_PYTHON_INSTALL_DIR": str(prefix), "UV_CACHE_DIR": str(env.paths.cache / "uv")},
+        )
+        return prefix
+
+    def bins(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> dict[str, Path]:
+        found: dict[str, Path] = {}
+        for version in self._versions(spec):
+            minor = ".".join(version.split(".")[:2])
+            candidates = sorted(prefix.glob(f"cpython-{version}*/bin/python{minor}"))
+            real = [c for c in candidates if not c.parent.parent.is_symlink()] or candidates
+            if real:
+                found[f"python{minor}"] = real[-1]
+        return found
+
+    def check(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> bool:
+        return len(self.bins(env, spec, prefix)) == len(self._versions(spec))
+
+
+class ScriptStrategy(Strategy):
+    """A user-written shell script, run only if its exact content is approved.
+    It gets $PREFIX (install target), $VERSION, $WORK (scratch dir) and $CACHE."""
+
+    name = "script"
+
+    def prefix(self, env: RunEnv, spec: ToolSpec) -> Path:
+        # One directory per script revision: a failing edit never destroys the last good install.
+        revision = f"{spec.version}-{spec.script_sha[:8]}" if spec.script_sha else spec.version
+        return env.paths.tools / spec.name / revision
+
+    def install(self, env: RunEnv, spec: ToolSpec) -> Path:
+        content = (env.paths.repo / spec.data["script"]).read_text()
+        if not approvals.is_approved(env.paths, spec.name, content):
+            raise RuntimeError(f"script not approved: run `42space recipe approve {spec.name}`")
+        if offline_forced():
+            raise OfflineError("offline: script recipes may need the network")
+        final = self.prefix(env, spec)
+        if final.exists():
+            shutil.rmtree(final)
+        final.mkdir(parents=True)
+        work = Path(tempfile.mkdtemp(prefix=f"{spec.name}.", dir=env.paths.tmp))
+        try:
+            script = work / "recipe.sh"
+            script.write_text(content)  # run exactly what was checked
+            extra = {"PREFIX": str(final), "VERSION": spec.version, "WORK": str(work),
+                     "CACHE": str(env.paths.cache), "TMPDIR": str(work)}
+            env.run(["/bin/sh", "-e", str(script)], extra, cwd=work)
+        except BaseException:
+            shutil.rmtree(final, ignore_errors=True)
+            raise
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        return final
+
+    def activate(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> None:
+        atomic_symlink(prefix.name, prefix.parent / "current")
+
+
+class EnvStrategy(Strategy):
+    """Only contributes env vars / PATH entries / links."""
+
+    name = "env"
+    network = False
+
+    def prefix(self, env: RunEnv, spec: ToolSpec) -> Path:
+        return env.paths.root
+
+    def install(self, env: RunEnv, spec: ToolSpec) -> Path:
+        return env.paths.root
+
+    def check(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> bool:
+        return True
+
+    def bins(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> dict[str, Path]:
+        return {}
+
+
+class LinkStrategy(EnvStrategy):
+    name = "link"
+
+
+STRATEGY_TABLE: dict[str, Strategy] = {
+    strategy.name: strategy
+    for strategy in (
+        ArchiveStrategy(),
+        BinaryStrategy(),
+        NpmGlobalStrategy(),
+        UvToolStrategy(),
+        UvPythonStrategy(),
+        EnvStrategy(),
+        LinkStrategy(),
+        ScriptStrategy(),
+        VscodeExtensionStrategy(),
+    )
+}
+
+
+def get(spec: ToolSpec) -> Strategy:
+    return STRATEGY_TABLE[spec.strategy]
