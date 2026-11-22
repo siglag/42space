@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import os
 import re
 import sys
 
@@ -19,7 +20,7 @@ from .commands.tools import cmd_add, cmd_gc, cmd_remove
 from .commands.upgrade import cmd_rollback, cmd_upgrade
 from .commands.vscode import cmd_vscode
 from .paths import Paths
-from .ui import fail
+from .ui import fail, hint, muted
 
 GROUPS: list[tuple[str, list[str]]] = [
     ("Tools", ["add", "remove", "upgrade", "rollback", "status", "vscode"]),
@@ -301,14 +302,20 @@ def main(argv: list[str] | None = None) -> int:
     if args.command is None:
         parser.print_help()
         return 0
-    paths = Paths.detect()
     try:
-        return HANDLERS[args.command](paths, args)
-    except KeyboardInterrupt:
+        return HANDLERS[args.command](Paths.detect(), args)
+    except (KeyboardInterrupt, EOFError):  # Ctrl-C, or Ctrl-D at a prompt
         print(file=sys.stderr)
+        print(muted("cancelled"), file=sys.stderr)
         return 130
-    except (ValueError, OSError) as caught:
+    except (ValueError, OSError, RuntimeError) as caught:
         return fail(str(caught))
+    except Exception as caught:  # last resort: never show a bare traceback
+        if os.environ.get("SPACE42_DEBUG"):
+            raise
+        fail(f"unexpected {type(caught).__name__}: {caught}")
+        hint("this is a bug in 42space; re-run with SPACE42_DEBUG=1 to see the traceback")
+        return 1
 
 
 if __name__ == "__main__":
