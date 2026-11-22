@@ -132,6 +132,25 @@ class VscodeTest(Sandbox):
             (self.paths.tools / "vscode-extensions" / "ms-python.python-9.9.9" / "package.json").is_file()
         )
 
+    def test_pre_release_replaces_locked_stable_version(self) -> None:
+        self.cli(
+            "add", "vscode:ms-python.python", "--profile", "Python",
+            "--pre-release", "--no-sync",
+        )
+        write_extensions(self.paths.tools / "vscode-extensions", {
+            "ms-python.python": "2026.10.0",
+        })
+        lockfile.update(
+            self.paths, "vscode-extensions",
+            {"ms-python.python": "2026.10.0"}, {"ms-python.python"},
+        )
+        code, out = self.cli("sync")
+        self.assertEqual(code, 0, out)
+        calls = self.log.read_text()
+        self.assertIn("--pre-release", calls)
+        self.assertIn("--install-extension ms-python.python", calls)
+        self.assertNotIn("ms-python.python@2026.10.0", calls)
+
     def test_corrupt_extension_is_repaired(self) -> None:
         self.cli("add", "vscode:ms-python.python", "--no-sync")
         directory = self.paths.tools / "vscode-extensions" / "ms-python.python-9.9.9"
