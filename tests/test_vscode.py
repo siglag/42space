@@ -155,7 +155,7 @@ class VscodeTest(Sandbox):
         self.assertEqual(code, 0, out)
         spec = manifest.read_spec_data(self.paths, "vscode-extensions")
         self.assertEqual(spec["package_options"]["ms-python.python"], {
-            "profile": "Python", "pre_release": True,
+            "profiles": ["Python"], "pre_release": True,
         })
         (call,) = self.calls()
         self.assertIn("--profile Python", call)
@@ -183,6 +183,47 @@ class VscodeTest(Sandbox):
         shutil.rmtree(self.extensions)
         self.cli("sync")
         self.assertIn("--install-extension ms-python.python@10.0.0-pre --pre-release", self.calls()[-1])
+
+    def test_extension_in_several_profiles(self) -> None:
+        python = self.make_profile("Python", "-1a2b")
+        web = self.make_profile("Web", "-3c4d")
+        self.cli("add", "vscode:esbenp.prettier-vscode", "--profile", "Python", "--profile", "Web")
+        self.cli("add", "vscode:esbenp.prettier-vscode", "--profile", "Default")
+        spec = manifest.read_spec_data(self.paths, "vscode-extensions")
+        self.assertEqual(spec["package_options"]["esbenp.prettier-vscode"]["profiles"], ["Default", "Python", "Web"])
+        for registry in (python, web, self.extensions):
+            self.assertIn("esbenp.prettier-vscode", (registry / "extensions.json").read_text())
+        self.assertFalse(any("--profile Default" in call for call in self.calls()))
+        count = len(self.calls())
+        self.cli("sync")
+        self.assertEqual(len(self.calls()), count)
+
+    def test_switch_back_to_stable(self) -> None:
+        self.cli("add", "vscode:ms-python.python", "--pre-release")
+        code, out = self.cli("add", "vscode:ms-python.python", "--stable")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("--pre-release", self.calls()[-1])
+        self.assertIn("--install-extension ms-python.python ", self.calls()[-1])
+        self.assertEqual(lockfile.get(self.paths, "vscode-extensions"), {"ms-python.python": "9.9.9"})
+
+    def test_rejects_invalid_extension_ids_and_mixed_channels(self) -> None:
+        code, out = self.cli("add", "vscode:prettier", "--no-sync")
+        self.assertEqual(code, 1)
+        self.assertIn("publisher.name", out)
+        code, out = self.cli("add", "vscode:a.b", "--pre-release", "--stable", "--no-sync")
+        self.assertEqual(code, 1)
+        self.assertIn("choose one release channel", out)
+
+    def test_legacy_single_profile_option_still_works(self) -> None:
+        self.make_profile("Python", "-1a2b")
+        self.make_profile("Web", "-3c4d")
+        self.cli("add", "vscode:humao.rest-client", "--no-sync")
+        data = manifest.read_spec_data(self.paths, "vscode-extensions")
+        data["package_options"] = {"humao.rest-client": {"profile": "Python"}}
+        manifest.save_spec(self.paths, data)
+        self.cli("add", "vscode:humao.rest-client", "--profile", "Web")
+        options = manifest.read_spec_data(self.paths, "vscode-extensions")["package_options"]
+        self.assertEqual(options, {"humao.rest-client": {"profiles": ["Python", "Web"]}})
 
     def test_profile_sharing_default_extensions(self) -> None:
         self.make_profile("Shared", "-5e6f", shared=True)
