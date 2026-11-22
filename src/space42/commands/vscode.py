@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from .. import lockfile, machine, manifest, strategies, vscode
 from ..paths import Paths
-from ..strategies import DEFAULT_PROFILE, MissingProfile, vscode_channel, vscode_profile_entries
+from ..strategies import DEFAULT_PROFILE
 from ..ui import error, fail, label, muted, pad, success, warning
 
 
@@ -16,23 +16,11 @@ def _profile_names(options: dict) -> list[str]:
     return [profile or DEFAULT_PROFILE for profile in strategies.vscode_target_profiles(options)]
 
 
-def _state(paths: Paths, prefix, name: str, options: dict) -> str:
-    """Install state of one extension in every profile it targets, on this machine."""
-    problems: list[str] = []
-    for profile in strategies.vscode_target_profiles(options):
-        shown = profile or DEFAULT_PROFILE
-        try:
-            entry = vscode_profile_entries(paths.home, prefix, profile).get(name)
-        except MissingProfile:
-            problems.append(f"no profile {shown}")
-            continue
-        if entry is None:
-            problems.append(f"missing in {shown}")
-        elif options.get("pre_release") not in (None, vscode_channel(entry)):
-            problems.append(f"wrong channel in {shown}")
-    if problems:
-        return error("✗ " + ", ".join(problems))
-    return success("✓ installed")
+def _state(problems: list[tuple[str | None, str]]) -> str:
+    """Install state of one extension on this machine, from the same check sync uses."""
+    if not problems:
+        return success("✓ installed")
+    return error("✗ " + "; ".join(f"{why} ({profile or DEFAULT_PROFILE})" for profile, why in problems))
 
 
 def _list(paths: Paths) -> int:
@@ -47,6 +35,9 @@ def _list(paths: Paths) -> int:
     prefix = strategy.prefix(env, spec)
     locked = {k.lower(): v for k, v in lockfile.get(paths, spec.name).items()}
     here = paths.goinfre_available()
+    problems: dict[str, list[tuple[str | None, str]]] = {}
+    for extension, profile, why in strategy.problems(env, spec, prefix) if here else []:
+        problems.setdefault(strategies._package_name(extension).lower(), []).append((profile, why))
     print(label(f"VS Code extensions ({len(spec.packages)} managed)"))
     rows = []
     for extension in sorted(spec.packages, key=str.lower):
@@ -54,7 +45,7 @@ def _list(paths: Paths) -> int:
         options = strategy.options(spec, name)
         version = extension.partition("@")[2] or locked.get(name, "latest")
         channel = {True: warning("pre-release"), False: "stable"}.get(options.get("pre_release"), muted("default"))
-        state = _state(paths, prefix, name, options) if here else muted("goinfre unavailable")
+        state = _state(problems.get(name, [])) if here else muted("goinfre unavailable")
         rows.append((name, version, channel, ", ".join(_profile_names(options)), state))
     widths = [max(len(row[column]) if column != 2 else 11 for row in rows) + 2 for column in range(4)]
     for name, version, channel, profiles, state in rows:
