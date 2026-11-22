@@ -54,6 +54,15 @@ class CliTest(Sandbox):
         self.cli("remove", "npm:eslint")
         self.assertEqual(manifest.read_spec_data(self.paths, "npm-globals")["packages"], ["typescript"])
 
+    def test_remove_rejects_paths_outside_tools_d(self) -> None:
+        self.cli("init")
+        outside = self.paths.repo / "keep.toml"
+        outside.write_text("")
+        code, out = self.cli("remove", "../keep")
+        self.assertEqual(code, 1)
+        self.assertIn("not managed", out)
+        self.assertTrue(outside.exists())
+
     def test_shell_install_uninstall_round_trip(self) -> None:
         zshrc = self.home / ".zshrc"
         bashrc = self.home / ".bashrc"
