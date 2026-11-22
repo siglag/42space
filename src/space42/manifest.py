@@ -18,6 +18,7 @@ NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 STRATEGIES = {"archive", "binary", "npm-global", "uv-tool", "uv-python", "env", "link", "script", "vscode-ext"}
 SCRIPT_PATH = re.compile(r"^scripts/[A-Za-z0-9._-]+\.sh$")
 PACKAGE_STRATEGIES = {"npm-global", "uv-tool", "vscode-ext"}
+VSCODE_OPTIONS = {"pre_release", "profile", "profiles"}
 FORBIDDEN = re.compile(r"(^|[\s;&|(`])(sudo|su|pkexec|doas)(\s|$)")
 
 
@@ -115,14 +116,19 @@ def validate(data: dict[str, Any], origin: str = "") -> list[str]:
                 if not isinstance(option, dict):
                     errors.append(f"{where}options for {extension!r} must be a table")
                     continue
-                if set(option) - {"pre_release", "profile"}:
-                    errors.append(f"{where}unsupported options for {extension!r}")
+                unknown = set(option) - VSCODE_OPTIONS
+                if unknown:
+                    errors.append(
+                        f"{where}unsupported options for {extension!r}: {', '.join(sorted(unknown))} "
+                        f"(known: {', '.join(sorted(VSCODE_OPTIONS))})"
+                    )
                 if "pre_release" in option and not isinstance(option["pre_release"], bool):
-                    errors.append(f"{where}{extension!r}.pre_release must be boolean")
-                if "profile" in option and (
-                    not isinstance(option["profile"], str) or not option["profile"].strip()
-                ):
+                    errors.append(f"{where}{extension!r}.pre_release must be true or false")
+                if "profile" in option and not _profile_name(option["profile"]):
                     errors.append(f"{where}{extension!r}.profile must be a non-empty string")
+                profiles = option.get("profiles", [])
+                if not isinstance(profiles, list) or not all(_profile_name(item) for item in profiles):
+                    errors.append(f"{where}{extension!r}.profiles must be a list of profile names")
     if strategy == "uv-python" and not (data.get("versions") or data.get("version")):
         errors.append(f"{where}uv-python needs 'versions'")
     if strategy == "script":
@@ -148,6 +154,10 @@ def validate(data: dict[str, Any], origin: str = "") -> list[str]:
             errors.append(f"{where}privilege escalation is not allowed: {text!r}")
             break
     return errors
+
+
+def _profile_name(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
 
 
 def _strings(value: Any) -> list[str]:

@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import os
+import sys
 
 from .. import gitsync, manifest, shellfiles
 from .. import sync as syncmod
 from ..config import CONFIG_TEMPLATE, load_config
 from ..fsutil import atomic_write
 from ..paths import Paths
-from ..ui import fail, label, muted, print_report, success, warning
+from ..ui import fail, hint, label, muted, print_report, success, warning
 
 
 def ensure_initialized(paths: Paths) -> None:
@@ -27,7 +28,15 @@ def ensure_initialized(paths: Paths) -> None:
 def record_change(paths: Paths, message: str) -> None:
     manifest.write_generation(paths)
     cfg = load_config(paths)
-    if cfg["remote"].get("auto_commit", True) and gitsync.commit(paths, message):
+    if not cfg["remote"].get("auto_commit", True):
+        return
+    try:
+        committed = gitsync.commit(paths, message)
+    except RuntimeError as caught:  # e.g. no git identity: the change itself is already saved
+        print(warning(f"saved, but not committed to {paths.repo}: {caught}"))
+        hint("set `git config --global user.name/user.email`; the next change commits everything", sys.stdout)
+        return
+    if committed:
         print(muted(f"committed: {message}"))
         if cfg["remote"].get("auto_push") and gitsync.remote_url(paths):
             try:
@@ -39,6 +48,10 @@ def record_change(paths: Paths, message: str) -> None:
 
 def run_sync(paths: Paths, *, dry_run=False, auto=False, quiet=False, verbose=True) -> int:
     say = (lambda message: None) if quiet else print
+    if not paths.goinfre_available() and not quiet:
+        fail(f"{paths.goinfre_user} is missing or not writable; nothing can be installed on this machine")
+        hint("your manifest in HOME is kept; run `42space sync` on a machine where goinfre is available")
+        return syncmod.EXIT_ERROR
     try:
         code, report = syncmod.run(paths, dry_run=dry_run, auto=auto, out=say)
     except manifest.ManifestError as caught:
@@ -53,8 +66,15 @@ def run_sync(paths: Paths, *, dry_run=False, auto=False, quiet=False, verbose=Tr
     if report.steps:
         print_report(report, verbose)
     summary = report.summary()
-    line = f"{summary['ok']} ok, {summary['failed']} failed, {summary['offline']} deferred ({summary['secs']}s)"
-    print((success if code == 0 else warning)(line))
+    parts = [f"{summary['ok']} ok"]
+    parts += [f"{summary[key]} {word}" for key, word in (("failed", "failed"), ("offline", "deferred")) if summary[key]]
+    if summary["approval"]:
+        parts.append(f"{summary['approval']} waiting for approval")
+    print((success if code == 0 else warning)(", ".join(parts)) + muted(f" ({summary['secs']}s)"))
+    if summary["failed"]:
+        hint("the previous install stays on PATH where there was one; `42space doctor` helps diagnose", sys.stdout)
+    elif summary["offline"]:
+        hint("deferred tools need the network; they are retried at the next login or `42space sync`", sys.stdout)
     if code == 0 and str(paths.bin) not in os.environ.get("PATH", "").split(os.pathsep):
         print(muted("open a new shell to load the environment"))
     return code

@@ -6,7 +6,7 @@ import copy
 import re
 from pathlib import Path
 
-from .. import catalog, machine, manifest, strategies, vscode
+from .. import catalog, lockfile, machine, manifest, strategies, vscode
 from ..fsutil import OfflineError, download, fetch_text, human_bytes, remove_path
 from ..paths import Paths
 from ..ui import fail, muted, success, warning
@@ -49,32 +49,66 @@ def _add_package(paths: Paths, name: str, strategy: str, package: str, requires:
     return name
 
 
+EXTENSION_ID = re.compile(r"^[A-Za-z0-9][\w-]*\.[A-Za-z0-9][\w.-]*(@[\w.+-]+)?$")
+
+
+def _add_vscode(paths: Paths, extension: str, args) -> tuple[str, str]:
+    """Track an extension, its release channel and the profiles it belongs to."""
+    if not EXTENSION_ID.match(extension):
+        raise manifest.ManifestError(
+            f"{extension!r} is not an extension id; use publisher.name, e.g. vscode:esbenp.prettier-vscode"
+        )
+    data = manifest.read_spec_data(paths, vscode.SPEC_NAME) or vscode.new_spec()
+    key = strategies._package_name(extension).lower()
+    existing = next((p for p in data["packages"] if strategies._package_name(p).lower() == key), None)
+    if existing and existing != extension:
+        data["packages"].remove(existing)  # same extension, new casing or pin
+    data["packages"] = sorted(set(data["packages"]) | {extension})
+    options = data.setdefault("package_options", {})
+    current = options.get(key, {})
+    changes: list[str] = []
+    channel = True if args.pre_release else False if args.stable else None
+    if channel is not None and current.get("pre_release", False) != channel:
+        current["pre_release"] = channel
+        changes.append("pre-release" if channel else "stable")
+        # the locked version belongs to the old channel
+        locked = lockfile.get(paths, vscode.SPEC_NAME)
+        lockfile.update(paths, vscode.SPEC_NAME, {}, {name for name in locked if name.lower() != key})
+    profiles = strategies.vscode_target_profiles(current)
+    wanted = [None if strategies.is_default_profile(p) else p for p in args.profile or []]
+    if any(profile not in profiles for profile in wanted):
+        if current.get("profiles") is None and current.get("profile") is None:
+            profiles = []  # until now: the default profile only
+        profiles += [profile for profile in wanted if profile not in profiles]
+        current.pop("profile", None)
+        current["profiles"] = sorted(p or strategies.DEFAULT_PROFILE for p in profiles)
+        changes.append("profiles " + ", ".join(current["profiles"]))
+    if current:
+        options[key] = current
+    elif not options:
+        data.pop("package_options")
+    if not changes and existing == extension:
+        print(muted(f"{extension} is already managed"))
+    manifest.save_spec(paths, data)
+    detail = f" ({'; '.join(changes)})" if changes else ""
+    return vscode.SPEC_NAME, f"42space: add vscode extension {extension}{detail}"
+
+
 def cmd_add(paths: Paths, args) -> int:
     ensure_initialized(paths)
     target: str = args.tool
     facts = machine.facts()
-    if (args.pre_release or args.profile) and not target.startswith("vscode:"):
-        return fail("--pre-release and --profile are only valid with vscode:<extension-id>")
+    if (args.pre_release or args.stable or args.profile) and not target.startswith("vscode:"):
+        return fail("--pre-release, --stable and --profile only apply to vscode:<publisher.extension>")
+    if args.pre_release and args.stable:
+        return fail("choose one release channel: --pre-release or --stable")
     try:
         if target.startswith("npm:"):
             requires = ["node"] if manifest.read_spec_data(paths, "node") else []
             name = _add_package(paths, "npm-globals", "npm-global", target[4:], requires)
             message = f"42space: add npm package {target[4:]}"
         elif target.startswith("vscode:"):
-            extension = target[7:]
-            data = manifest.read_spec_data(paths, vscode.SPEC_NAME) or vscode.new_spec()
-            if extension not in data["packages"]:
-                data["packages"] = sorted(set(data["packages"]) | {extension})
-            if args.pre_release or args.profile:
-                options = data.setdefault("package_options", {})
-                current = options.setdefault(extension.lower(), {})
-                if args.pre_release:
-                    current["pre_release"] = True
-                if args.profile:
-                    current["profile"] = args.profile
-            manifest.save_spec(paths, data)
-            name = vscode.SPEC_NAME
-            message = f"42space: add vscode extension {extension}"
+            name, message = _add_vscode(paths, target[7:], args)
         elif target.startswith("uv:"):
             requires = ["uv"] if manifest.read_spec_data(paths, "uv") else []
             name = _add_package(paths, "uv-tools", "uv-tool", target[3:], requires)
@@ -127,24 +161,56 @@ def cmd_add(paths: Paths, args) -> int:
     return run_sync(paths, verbose=False)
 
 
+def _remove_from_profiles(paths: Paths, data: dict, package: str, profiles: list[str]) -> bool:
+    """Drop profiles from an extension; True when it still belongs to another one."""
+    key = package.lower()
+    options = data.get("package_options", {}).get(key, {})
+    current = strategies.vscode_target_profiles(options)
+    dropping = {None if strategies.is_default_profile(p) else p for p in profiles}
+    unknown = dropping - set(current)
+    if unknown:
+        names = ", ".join(sorted(p or strategies.DEFAULT_PROFILE for p in unknown))
+        raise manifest.ManifestError(f"{package} is not installed in profile {names}")
+    left = [p for p in current if p not in dropping]
+    if not left:
+        return False
+    options.pop("profile", None)
+    options["profiles"] = sorted(p or strategies.DEFAULT_PROFILE for p in left)
+    manifest.save_spec(paths, data)
+    print(f"{success('removed')} {package} from profile {', '.join(sorted(profiles))} "
+          f"{muted('(still in ' + ', '.join(options['profiles']) + ')')}")
+    return True
+
+
 def cmd_remove(paths: Paths, args) -> int:
-    file = manifest.spec_file(paths, args.tool)
+    if args.profile and not args.tool.startswith("vscode:"):
+        return fail("--profile only applies to vscode:<publisher.extension>")
     if args.tool.startswith(("npm:", "uv:", "vscode:")):
         kind, package = args.tool.split(":", 1)
         name = {"npm": "npm-globals", "uv": "uv-tools", "vscode": vscode.SPEC_NAME}[kind]
         data = manifest.read_spec_data(paths, name)
-        if not data or package not in data.get("packages", []):
-            return fail(f"{package} is not managed")
+        packages = data.get("packages", []) if data else []
+        if kind == "vscode":  # extension ids are case-insensitive
+            package = next((p for p in packages if p.lower() == package.lower()), package)
+        if package not in packages:
+            return fail(f"{package} is not managed (see `42space status`)")
+        if args.profile:
+            try:
+                if _remove_from_profiles(paths, data, package, args.profile):
+                    record_change(paths, f"42space: remove {package} from profile {', '.join(args.profile)}")
+                    return run_sync(paths, quiet=True) if paths.goinfre_available() else 0
+            except manifest.ManifestError as caught:
+                return fail(str(caught))
         data["packages"].remove(package)
         data.get("package_options", {}).pop(package.lower(), None)
         manifest.save_spec(paths, data)
         print(f"{success('removed')} {package} from {name} {muted('(installed files stay until reinstall)')}")
-    elif file.exists():
+    elif manifest.NAME_RE.match(args.tool) and (file := manifest.spec_file(paths, args.tool)).exists():
         file.unlink()
         (paths.receipts / f"{args.tool}.json").unlink(missing_ok=True)
         print(f"{success('removed')} {args.tool} {muted('(files stay until `42space gc`)')}")
     else:
-        return fail(f"{args.tool} is not managed")
+        return fail(f"{args.tool} is not managed (see `42space status`)")
     record_change(paths, f"42space: remove {args.tool}")
     return run_sync(paths, quiet=True) if paths.goinfre_available() else 0
 

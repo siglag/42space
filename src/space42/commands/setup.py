@@ -8,6 +8,7 @@ from .. import gitsync, legacy, manifest, shellfiles
 from ..paths import Paths
 from ..ui import fail, label, muted, success
 from .common import ensure_initialized
+from .repo import remote_status, remote_toggle
 
 
 def cmd_shell(paths: Paths, args) -> int:
@@ -68,12 +69,14 @@ def cmd_remote(paths: Paths, args) -> int:
     if not gitsync.available():
         return fail("git is not installed")
     try:
+        if args.action in ("auto-commit", "auto-push"):
+            return remote_toggle(paths, args.action, args.value)
         if args.action == "set":
-            if not args.url:
+            if not args.value:
                 return fail("usage: 42space remote set <git-url>")
-            gitsync.set_remote(paths, args.url)
+            gitsync.set_remote(paths, args.value)
             gitsync.commit(paths, "42space: snapshot")
-            print(f"{success('remote set')} {args.url} {muted('(run `42space remote push`)')}")
+            print(f"{success('remote set')} {args.value} {muted('(run `42space remote push`)')}")
         elif args.action == "push":
             gitsync.push(paths)
             print(success("pushed"))
@@ -81,6 +84,8 @@ def cmd_remote(paths: Paths, args) -> int:
             gitsync.pull(paths)
             manifest.write_generation(paths)
             print(success("pulled") + muted(" (run `42space sync` to apply)"))
+        elif args.action == "status":
+            return remote_status(paths)
         else:
             print(gitsync.remote_url(paths) or "no remote configured")
     except RuntimeError as caught:
