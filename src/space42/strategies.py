@@ -407,6 +407,35 @@ def vscode_channel(entry: dict[str, Any]) -> bool:
     return bool(metadata.get("preRelease") or metadata.get("isPreReleaseVersion"))
 
 
+def _version_key(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in re.findall(r"\d+", version))
+
+
+def _vscode_entry_problem(
+    prefix: Path, extension: str, entry: dict[str, Any] | None, options: dict[str, Any], locked: str | None
+) -> str | None:
+    """Why an installed extension does not satisfy the manifest, or None when it does.
+
+    A version newer than the lock is fine: VS Code updates extensions by itself,
+    and the lock follows (the next sync records the new version)."""
+    name = _package_name(extension).lower()
+    if entry is None:
+        return "not installed"
+    if _vscode_package(prefix, name, entry) is None:
+        return "files missing or corrupt"
+    installed = str(entry.get("version", ""))
+    explicit = extension[len(_package_name(extension)):].lstrip("@")
+    if explicit and installed != explicit:
+        return f"{installed} installed, {explicit} wanted"
+    if not explicit and locked and installed != locked:
+        older = _version_key(installed) < _version_key(locked)
+        if older or not _version_key(installed):
+            return f"{installed} installed, older than the locked {locked}"
+    if options.get("pre_release") not in (None, vscode_channel(entry)):
+        return "on the " + ("stable" if options["pre_release"] else "pre-release") + " channel"
+    return None
+
+
 class VscodeExtensionStrategy(Strategy):
     """VS Code extensions installed into goinfre; ~/.vscode/extensions links there.
 
@@ -465,31 +494,32 @@ class VscodeExtensionStrategy(Strategy):
             raise MissingProfile("\n    ".join(problems))
         return prefix
 
-    def _missing(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> list[tuple[str, str | None]]:
-        """(extension, profile) pairs whose install is absent, corrupt or on the wrong version/channel."""
+    def problems(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> list[tuple[str, str | None, str]]:
+        """(extension, profile, why) for every install that sync would redo."""
         locked = {k.lower(): v for k, v in lockfile.get(env.paths, spec.name).items()}
         registries: dict[str | None, dict[str, dict[str, Any]] | None] = {}
-        missing: list[tuple[str, str | None]] = []
+        found: list[tuple[str, str | None, str]] = []
         for extension in spec.packages:
             name = _package_name(extension).lower()
             options = self.options(spec, name)
-            pinned = locked.get(name) if _unpinned(extension) else None
             for profile in vscode_target_profiles(options):
                 if profile not in registries:
                     try:
                         registries[profile] = vscode_profile_entries(env.paths.home, prefix, profile)
                     except MissingProfile:
                         registries[profile] = None
-                entry = (registries[profile] or {}).get(name)
-                ok = (
-                    entry is not None
-                    and _vscode_package(prefix, name, entry) is not None
-                    and not (pinned and entry.get("version") != pinned)
-                    and options.get("pre_release") in (None, vscode_channel(entry))
-                )
-                if not ok:
-                    missing.append((extension, profile))
-        return missing
+                if registries[profile] is None:
+                    found.append((extension, profile, "profile does not exist"))
+                    continue
+                entry = registries[profile].get(name)
+                why = _vscode_entry_problem(prefix, extension, entry, options, locked.get(name))
+                if why:
+                    found.append((extension, profile, why))
+        return found
+
+    def _missing(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> list[tuple[str, str | None]]:
+        """(extension, profile) pairs whose install is absent, corrupt or on the wrong version/channel."""
+        return [(extension, profile) for extension, profile, _why in self.problems(env, spec, prefix)]
 
     def check(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> bool:
         return prefix.is_dir() and not self._missing(env, spec, prefix)
