@@ -61,6 +61,18 @@ class LockTest(Sandbox):
         _, report = self.sync()
         self.assertEqual([s.action for s in report.steps], ["skip"])
 
+    def test_failed_lock_commit_still_builds_the_environment(self) -> None:
+        from unittest import mock
+
+        from space42 import gitsync
+
+        manifest.save_spec(self.paths, {"name": "npm-globals", "strategy": "npm-global", "packages": ["typescript"]})
+        with mock.patch.object(gitsync, "commit", side_effect=RuntimeError("git commit failed")):
+            code, report = self.sync()
+        self.assertEqual(code, 0)
+        self.assertTrue((self.paths.bin / "typescript").exists())
+        self.assertIn("lock file saved but not committed: git commit failed", report.warnings)
+
     def test_other_machine_converges_to_locked_version(self) -> None:
         manifest.save_spec(self.paths, {"name": "npm-globals", "strategy": "npm-global", "packages": ["typescript"]})
         self.sync()
