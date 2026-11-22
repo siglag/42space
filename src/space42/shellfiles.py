@@ -41,6 +41,7 @@ COMMANDS: dict[str, str] = {
     "shell": "install/uninstall shell integration",
     "migrate": "migrate from 42space v1 and report legacy setup",
     "remote": "git remote for the environment repo",
+    "log": "history of the environment repo",
     "init": "create the environment repo and goinfre layout",
     "enable": "init + install shell integration",
     "disable": "remove shell integration (data is kept)",

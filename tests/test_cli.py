@@ -47,6 +47,17 @@ class CliTest(Sandbox):
         self.assertIn("saved, but not committed", out)
         self.assertIn("export EDITOR='nvim'", self.paths.env_sh.read_text())
 
+    def test_log_lists_env_repo_commits(self) -> None:
+        if not gitsync.available():
+            self.skipTest("git missing")
+        self.cli("env", "set", "EDITOR=nvim")
+        self.cli("env", "set", "PAGER=less")
+        code, out = self.cli("log", "-n", "1", "-p")
+        self.assertEqual(code, 0, out)
+        self.assertIn("42space: env set PAGER", out)
+        self.assertNotIn("env set EDITOR", out)
+        self.assertIn("PAGER", out.split("env set PAGER", 1)[1])
+
     def test_env_and_path_commands(self) -> None:
         self.assertEqual(self.cli("env", "set", "EDITOR=nvim")[0], 0)
         self.assertEqual(self.cli("path", "add", f"{self.home}/scripts")[0], 0)
