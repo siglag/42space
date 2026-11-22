@@ -35,6 +35,18 @@ class CliTest(Sandbox):
         log = subprocess.run(["git", "-C", str(self.paths.repo), "log", "--oneline"], capture_output=True, text=True, check=False)
         self.assertIn("add hello 1.0.0", log.stdout)
 
+    def test_failed_commit_does_not_stop_the_change(self) -> None:
+        from unittest import mock
+
+        def broken(*args, **kwargs):
+            raise RuntimeError("git commit failed: Please tell me who you are")
+
+        with mock.patch.object(gitsync, "commit", broken):
+            code, out = self.cli("env", "set", "EDITOR=nvim")
+        self.assertEqual(code, 0, out)
+        self.assertIn("saved, but not committed", out)
+        self.assertIn("export EDITOR='nvim'", self.paths.env_sh.read_text())
+
     def test_env_and_path_commands(self) -> None:
         self.assertEqual(self.cli("env", "set", "EDITOR=nvim")[0], 0)
         self.assertEqual(self.cli("path", "add", f"{self.home}/scripts")[0], 0)
