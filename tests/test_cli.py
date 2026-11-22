@@ -54,6 +54,20 @@ class CliTest(Sandbox):
         self.cli("remove", "npm:eslint")
         self.assertEqual(manifest.read_spec_data(self.paths, "npm-globals")["packages"], ["typescript"])
 
+    def test_typo_suggests_the_closest_command(self) -> None:
+        buffer = io.StringIO()
+        with contextlib.redirect_stderr(buffer), self.assertRaises(SystemExit) as raised:
+            cli.main(["stauts"])
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("did you mean 'status'?", buffer.getvalue())
+        self.assertIn("42space --help", buffer.getvalue())
+
+    def test_help_groups_every_command(self) -> None:
+        text = cli.build_parser().format_help()
+        grouped = {name for _title, names in cli.GROUPS for name in names}
+        self.assertEqual(grouped, set(cli.HANDLERS))
+        self.assertIn("examples:", text)
+
     def test_remove_rejects_paths_outside_tools_d(self) -> None:
         self.cli("init")
         outside = self.paths.repo / "keep.toml"
