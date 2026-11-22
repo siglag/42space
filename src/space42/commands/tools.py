@@ -161,7 +161,30 @@ def cmd_add(paths: Paths, args) -> int:
     return run_sync(paths, verbose=False)
 
 
+def _remove_from_profiles(paths: Paths, data: dict, package: str, profiles: list[str]) -> bool:
+    """Drop profiles from an extension; True when it still belongs to another one."""
+    key = package.lower()
+    options = data.get("package_options", {}).get(key, {})
+    current = strategies.vscode_target_profiles(options)
+    dropping = {None if strategies.is_default_profile(p) else p for p in profiles}
+    unknown = dropping - set(current)
+    if unknown:
+        names = ", ".join(sorted(p or strategies.DEFAULT_PROFILE for p in unknown))
+        raise manifest.ManifestError(f"{package} is not installed in profile {names}")
+    left = [p for p in current if p not in dropping]
+    if not left:
+        return False
+    options.pop("profile", None)
+    options["profiles"] = sorted(p or strategies.DEFAULT_PROFILE for p in left)
+    manifest.save_spec(paths, data)
+    print(f"{success('removed')} {package} from profile {', '.join(sorted(profiles))} "
+          f"{muted('(still in ' + ', '.join(options['profiles']) + ')')}")
+    return True
+
+
 def cmd_remove(paths: Paths, args) -> int:
+    if args.profile and not args.tool.startswith("vscode:"):
+        return fail("--profile only applies to vscode:<publisher.extension>")
     if args.tool.startswith(("npm:", "uv:", "vscode:")):
         kind, package = args.tool.split(":", 1)
         name = {"npm": "npm-globals", "uv": "uv-tools", "vscode": vscode.SPEC_NAME}[kind]
@@ -171,6 +194,13 @@ def cmd_remove(paths: Paths, args) -> int:
             package = next((p for p in packages if p.lower() == package.lower()), package)
         if package not in packages:
             return fail(f"{package} is not managed (see `42space status`)")
+        if args.profile:
+            try:
+                if _remove_from_profiles(paths, data, package, args.profile):
+                    record_change(paths, f"42space: remove {package} from profile {', '.join(args.profile)}")
+                    return run_sync(paths, quiet=True) if paths.goinfre_available() else 0
+            except manifest.ManifestError as caught:
+                return fail(str(caught))
         data["packages"].remove(package)
         data.get("package_options", {}).pop(package.lower(), None)
         manifest.save_spec(paths, data)

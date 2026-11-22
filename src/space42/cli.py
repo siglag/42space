@@ -88,6 +88,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("remove", help=helps["remove"])
     p.add_argument("tool")
+    p.add_argument("--profile", action="append", metavar="NAME",
+                   help="VS Code: only take the extension out of this profile (repeatable)")
 
     p = sub.add_parser("gc", help=helps["gc"])
     p.add_argument("--dry-run", action="store_true")
