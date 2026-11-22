@@ -8,7 +8,7 @@ from .. import doctor, gitsync, machine, manifest, strategies
 from .. import sync as syncmod
 from ..fsutil import human_bytes
 from ..paths import Paths
-from ..ui import error, fail, label, muted, success, warning
+from ..ui import error, fail, label, muted, pad, success, warning
 from .common import ensure_initialized, run_sync
 
 
@@ -74,7 +74,7 @@ def cmd_status(paths: Paths, args) -> int:
     for step in syncmod.plan(env, specs, order):
         spec = specs[step.name]
         version = spec.version or ", ".join(spec.packages or [str(v) for v in spec.data.get("versions", [])])
-        print(f"  {step.name:16} {tool_state(paths, step):12} {muted(spec.strategy):12} {muted(version[:60])}")
+        print(f"  {step.name:16} {pad(tool_state(paths, step), 12)} {pad(muted(spec.strategy), 12)} {muted(version[:60])}")
     return 0
 
 
