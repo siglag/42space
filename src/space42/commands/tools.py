@@ -53,14 +53,28 @@ def cmd_add(paths: Paths, args) -> int:
     ensure_initialized(paths)
     target: str = args.tool
     facts = machine.facts()
+    if (args.pre_release or args.profile) and not target.startswith("vscode:"):
+        return fail("--pre-release and --profile are only valid with vscode:<extension-id>")
     try:
         if target.startswith("npm:"):
             requires = ["node"] if manifest.read_spec_data(paths, "node") else []
             name = _add_package(paths, "npm-globals", "npm-global", target[4:], requires)
             message = f"42space: add npm package {target[4:]}"
         elif target.startswith("vscode:"):
-            name = _add_package(paths, vscode.SPEC_NAME, "vscode-ext", target[7:], [], vscode.new_spec())
-            message = f"42space: add vscode extension {target[7:]}"
+            extension = target[7:]
+            data = manifest.read_spec_data(paths, vscode.SPEC_NAME) or vscode.new_spec()
+            if extension not in data["packages"]:
+                data["packages"] = sorted(set(data["packages"]) | {extension})
+            if args.pre_release or args.profile:
+                options = data.setdefault("package_options", {})
+                current = options.setdefault(extension.lower(), {})
+                if args.pre_release:
+                    current["pre_release"] = True
+                if args.profile:
+                    current["profile"] = args.profile
+            manifest.save_spec(paths, data)
+            name = vscode.SPEC_NAME
+            message = f"42space: add vscode extension {extension}"
         elif target.startswith("uv:"):
             requires = ["uv"] if manifest.read_spec_data(paths, "uv") else []
             name = _add_package(paths, "uv-tools", "uv-tool", target[3:], requires)
@@ -122,6 +136,7 @@ def cmd_remove(paths: Paths, args) -> int:
         if not data or package not in data.get("packages", []):
             return fail(f"{package} is not managed")
         data["packages"].remove(package)
+        data.get("package_options", {}).pop(package.lower(), None)
         manifest.save_spec(paths, data)
         print(f"{success('removed')} {package} from {name} {muted('(installed files stay until reinstall)')}")
     elif file.exists():
