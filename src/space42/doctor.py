@@ -109,6 +109,9 @@ def run(paths: Paths) -> list[tuple[str, str, str]]:
 
     remote = gitsync.remote_url(paths)
     add((OK if remote else WARN, "remote", remote or "no git remote (42space remote set <url>)"))
+    pending = gitsync.summary(paths)
+    if pending:
+        add((WARN, "repo", f"{pending}; other machines do not see them yet (42space remote status)"))
     return checks
 
 
