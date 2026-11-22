@@ -56,9 +56,10 @@ def _list(paths: Paths) -> int:
         channel = {True: warning("pre-release"), False: "stable"}.get(options.get("pre_release"), muted("default"))
         state = _state(paths, prefix, name, options) if here else muted("goinfre unavailable")
         rows.append((name, version, channel, ", ".join(_profile_names(options)), state))
-    width = max(len(row[0]) for row in rows) + 2
+    widths = [max(len(row[column]) if column != 2 else 11 for row in rows) + 2 for column in range(4)]
     for name, version, channel, profiles, state in rows:
-        print(f"  {pad(name, width)}{pad(muted(version), 14)}{pad(channel, 13)}{pad(profiles, 18)}{state}")
+        cells = (name, muted(version), channel, profiles)
+        print("  " + "".join(pad(cell, width) for cell, width in zip(cells, widths, strict=True)) + state)
     return 0
 
 
