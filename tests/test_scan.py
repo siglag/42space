@@ -104,6 +104,15 @@ class ReviewTest(Sandbox):
         self.assertEqual(tomllib.loads(self.paths.env_file.read_text())["vars"], {"EDITOR": "nvim"})
         self.assertEqual(inbox.pending(self.paths), [])
 
+    def test_review_yes_accepts_package_candidates(self) -> None:
+        (self.paths.tools / "npm-global" / "lib" / "node_modules" / "left-pad").mkdir(parents=True)
+        self.cli("scan")
+        with self.env(SPACE42_OFFLINE="1"):
+            code, out = self.cli("review", "--yes")
+        self.assertNotIn("Traceback", out)
+        self.assertEqual(manifest.read_spec_data(self.paths, "npm-globals")["packages"], ["left-pad"])
+        self.assertEqual(inbox.pending(self.paths), [])
+
     def test_review_list_without_terminal(self) -> None:
         inbox.merge(self.paths, [Candidate("install", "x", "unmanaged install x", hint="describe it")])
         _code, out = self.cli("review", "--list")
