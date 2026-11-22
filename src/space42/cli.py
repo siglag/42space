@@ -15,6 +15,7 @@ from .commands.state import cmd_doctor, cmd_init, cmd_status, cmd_sync
 from .commands.storage import cmd_quota, cmd_relocate
 from .commands.tools import cmd_add, cmd_gc, cmd_remove
 from .commands.upgrade import cmd_rollback, cmd_upgrade
+from .commands.vscode import cmd_vscode
 from .paths import Paths
 from .ui import fail
 
@@ -94,6 +95,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("gc", help=helps["gc"])
     p.add_argument("--dry-run", action="store_true")
 
+    p = sub.add_parser("vscode", help=helps["vscode"])
+    p.add_argument("action", nargs="?", choices=("list", "profiles"), default="list")
+
     p = sub.add_parser("env", help=helps["env"])
     p.add_argument("action", choices=("set", "unset", "list"))
     p.add_argument("value", nargs="?")
@@ -133,6 +137,7 @@ HANDLERS = {
     "journal": cmd_journal,
     "recipe": cmd_recipe,
     "gc": cmd_gc,
+    "vscode": cmd_vscode,
     "env": cmd_env,
     "path": cmd_path,
     "shell": cmd_shell,
