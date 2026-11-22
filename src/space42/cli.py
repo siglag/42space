@@ -46,6 +46,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--bin", action="append", help="executable path inside the archive (repeatable)")
     p.add_argument("--sha256", help="expected checksum (otherwise verified upstream or pinned on first use)")
     p.add_argument("--prefer-system", metavar="CONSTRAINT", help="skip install if the system has e.g. '>=22'")
+    p.add_argument("--pre-release", action="store_true", help="install a VS Code extension's pre-release version")
+    p.add_argument("--profile", help="VS Code profile to receive the extension")
     p.add_argument("--no-sync", action="store_true", help="only record, do not install now")
 
     p = sub.add_parser("scan", help=helps["scan"])
