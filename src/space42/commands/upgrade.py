@@ -12,7 +12,7 @@ from .common import ensure_initialized, record_change, run_sync
 from .tools import _pin_checksum
 
 VERSIONED = ("archive", "binary")
-PACKAGE_SETS = ("npm-global", "uv-tool")
+PACKAGE_SETS = ("npm-global", "uv-tool", "vscode-ext")
 
 
 def _upgrade_versioned(paths: Paths, data: dict, target: str | None, facts: dict) -> str | None:

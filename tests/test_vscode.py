@@ -147,6 +147,14 @@ class VscodeTest(Sandbox):
         self.assertIn("humao.rest-client@0.25.1", calls)
         self.assertTrue((self.home_dir / "humao.rest-client-0.25.1").is_dir())
 
+    def test_upgrade_moves_extensions_to_their_newest_version(self) -> None:
+        self.cli("scan")
+        self.cli("review", "--yes")
+        code, out = self.cli("upgrade", "vscode-extensions")
+        self.assertEqual(code, 0, out)
+        self.assertIn("--install-extension humao.rest-client --force", self.log.read_text())
+        self.assertEqual(lockfile.get(self.paths, "vscode-extensions")["humao.rest-client"], "9.9.9")
+
     def test_untracked_extension_after_adoption(self) -> None:
         self.cli("scan")
         self.cli("review", "--yes")
