@@ -62,6 +62,27 @@ class CliTest(Sandbox):
         self.assertIn("did you mean 'status'?", buffer.getvalue())
         self.assertIn("42space --help", buffer.getvalue())
 
+    def test_unexpected_errors_do_not_print_tracebacks(self) -> None:
+        def boom(paths, args):
+            raise KeyError("x")
+
+        def closed(paths, args):
+            raise EOFError
+
+        original = dict(cli.HANDLERS)
+        try:
+            cli.HANDLERS["status"] = boom
+            code, out = self.cli("status")
+            self.assertEqual(code, 1)
+            self.assertIn("unexpected KeyError", out)
+            self.assertIn("SPACE42_DEBUG=1", out)
+            self.assertNotIn("Traceback", out)
+            cli.HANDLERS["status"] = closed
+            code, out = self.cli("status")
+            self.assertEqual((code, out.strip()), (130, "cancelled"))
+        finally:
+            cli.HANDLERS.update(original)
+
     def test_help_groups_every_command(self) -> None:
         text = cli.build_parser().format_help()
         grouped = {name for _title, names in cli.GROUPS for name in names}
