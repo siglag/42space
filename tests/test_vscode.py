@@ -277,7 +277,7 @@ class VscodeTest(Sandbox):
         self.assertIn("Gone", out)
         self.assertIn("does not exist", out)
         _code, out = self.cli("vscode", "list")
-        self.assertIn("✗ no profile Gone", out)
+        self.assertIn("✗ profile does not exist (Gone)", out)
 
     def test_doctor_and_status_mention_vscode(self) -> None:
         self.cli("add", "vscode:humao.rest-client", "--profile", "Gone", "--no-sync")
@@ -285,6 +285,28 @@ class VscodeTest(Sandbox):
         self.assertIn("profile(s) Gone do not exist", out)
         _code, out = self.cli("status")
         self.assertIn("42space vscode", out)
+
+    def test_newer_version_from_vscode_updates_the_lock(self) -> None:
+        # VS Code auto-updated the extension past the lock: not broken, and no downgrade
+        registry = self.make_profile("Python", "-1a2b")
+        self.cli("add", "vscode:ms-python.python", "--profile", "Python", "--pre-release", "--no-sync")
+        lockfile.update(self.paths, "vscode-extensions", {"ms-python.python": "2026.10.0"}, {"ms-python.python"})
+        write_extensions(self.extensions, {"ms-python.python": "2026.11.2026110601"}, registry, pre_release=True)
+        code, out = self.cli("sync")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(lockfile.get(self.paths, "vscode-extensions"), {"ms-python.python": "2026.11.2026110601"})
+        _code, out = self.cli("status")
+        self.assertNotIn("broken", out)
+
+    def test_version_older_than_the_lock_is_reinstalled(self) -> None:
+        self.cli("add", "vscode:humao.rest-client", "--no-sync")
+        lockfile.update(self.paths, "vscode-extensions", {"humao.rest-client": "0.26.0"}, {"humao.rest-client"})
+        write_extensions(self.extensions, {"humao.rest-client": "0.25.1"})
+        _code, out = self.cli("vscode")
+        self.assertIn("0.25.1 installed, older than the locked 0.26.0 (Default)", out)
+        self.cli("sync")
+        self.assertIn("--install-extension humao.rest-client@0.26.0", self.calls()[-1])
 
     def test_profile_sharing_default_extensions(self) -> None:
         self.make_profile("Shared", "-5e6f", shared=True)
