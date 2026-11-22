@@ -44,6 +44,22 @@ git clone <this repo> ~/MyPrjects/42space && cd ~/MyPrjects/42space
 `42space --help` lists every command by task; `42space <command> --help` shows
 its options and examples. A mistyped command gets the closest match suggested.
 
+### Sharing changes between machines
+
+Every change is committed to the env repo (`~/.config/42space`). Other machines
+see it once it is pushed:
+
+```bash
+42space remote status        # remote, auto-commit/auto-push, unpushed commits, uncommitted files
+42space log                  # history of the env repo (↑ = not pushed yet); -n 5 -p for diffs
+42space remote push          # send what is pending
+42space remote auto-push on  # push after every change, sync's lock updates included
+42space remote auto-commit off   # leave changes uncommitted until you commit them yourself
+```
+
+`42space status` and `42space doctor` warn when commits are waiting to be pushed
+or files (hand edits, for example) are not committed.
+
 ## VS Code extensions
 
 Extensions live in goinfre (`~/.vscode/extensions` links there) and are
