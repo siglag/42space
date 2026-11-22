@@ -61,6 +61,9 @@ def cmd_status(paths: Paths, args) -> int:
     usage = f"{human_bytes(used)} / {human_bytes(total)} ({percent:.0f}%)"
     print(f"{'HOME':10} {warning(usage) if percent >= 80 else usage}")
     print(f"{'remote':10} {gitsync.remote_url(paths) or muted('none')}")
+    pending = gitsync.summary(paths)
+    if pending:
+        print(f"{'repo':10} {warning(pending)} {muted('(42space remote status)')}")
     try:
         specs = manifest.load_specs(paths)
         order = manifest.topo_order(specs)
