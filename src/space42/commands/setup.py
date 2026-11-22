@@ -8,6 +8,7 @@ from .. import gitsync, legacy, manifest, shellfiles
 from ..paths import Paths
 from ..ui import fail, label, muted, success
 from .common import ensure_initialized
+from .repo import remote_status
 
 
 def cmd_shell(paths: Paths, args) -> int:
@@ -81,6 +82,8 @@ def cmd_remote(paths: Paths, args) -> int:
             gitsync.pull(paths)
             manifest.write_generation(paths)
             print(success("pulled") + muted(" (run `42space sync` to apply)"))
+        elif args.action == "status":
+            return remote_status(paths)
         else:
             print(gitsync.remote_url(paths) or "no remote configured")
     except RuntimeError as caught:

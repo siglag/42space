@@ -117,4 +117,4 @@ def uncommitted(paths: Paths) -> list[str]:
     """`git status --porcelain` lines: files changed but not committed."""
     if not is_repo(paths):
         return []
-    return [line for line in git(paths, "status", "--porcelain").stdout.splitlines() if line.strip()]
+    return [line for line in git(paths, "status", "--porcelain", "--untracked-files=all").stdout.splitlines() if line.strip()]
