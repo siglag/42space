@@ -59,6 +59,14 @@ class CliTest(Sandbox):
         self.assertEqual(code, 1)
         self.assertIn("-n must be at least 1", out)
 
+    def test_sync_without_goinfre_explains_itself(self) -> None:
+        with self.env(SPACE42_GOINFRE=str(self.home / "missing")):
+            self.paths = type(self.paths).detect()
+            code, out = self.cli("sync")
+        self.assertEqual(code, 1)
+        self.assertIn("nothing can be installed on this machine", out)
+        self.assertNotIn("0 ok", out)
+
     def test_package_add_and_remove(self) -> None:
         self.cli("add", "npm:typescript", "--no-sync")
         self.cli("add", "npm:eslint", "--no-sync")
