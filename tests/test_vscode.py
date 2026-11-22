@@ -266,7 +266,7 @@ class VscodeTest(Sandbox):
         self.assertEqual(code, 0, out)
         self.assertIn("2 managed", out)
         python = next(line for line in out.splitlines() if "ms-python.python" in line)
-        for text in ("10.0.0-pre", "pre-release", "Python", "✓ installed"):
+        for text in ("10.0.0-pre  ", "pre-release", "Python", "✓ installed"):
             self.assertIn(text, python)
         data = manifest.read_spec_data(self.paths, "vscode-extensions")
         data["package_options"]["humao.rest-client"] = {"profiles": ["Gone"]}
