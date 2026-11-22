@@ -47,6 +47,13 @@ class CliTest(Sandbox):
         self.assertEqual(self.cli("env", "unset", "EDITOR")[0], 0)
         self.assertNotIn("EDITOR", self.paths.env_sh.read_text())
 
+    def test_env_unset_errors_name_the_variable(self) -> None:
+        self.assertIn("usage: 42space env unset KEY", self.cli("env", "unset")[1])
+        self.cli("env", "set", "EDITOR=nvim")
+        code, out = self.cli("env", "unset", "PAGER")
+        self.assertEqual(code, 1)
+        self.assertIn("PAGER is not a managed variable (managed: EDITOR)", out)
+
     def test_package_add_and_remove(self) -> None:
         self.cli("add", "npm:typescript", "--no-sync")
         self.cli("add", "npm:eslint", "--no-sync")
