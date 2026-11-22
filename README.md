@@ -41,6 +41,47 @@ git clone <this repo> ~/MyPrjects/42space && cd ~/MyPrjects/42space
 42space remote set git@github.com:<you>/42space-env.git && 42space remote push
 ```
 
+`42space --help` lists every command by task; `42space <command> --help` shows
+its options and examples. A mistyped command gets the closest match suggested.
+
+## VS Code extensions
+
+Extensions live in goinfre (`~/.vscode/extensions` links there) and are
+recorded in `tools.d/vscode-extensions.toml`, so every machine installs the
+same ones. Each extension can follow the pre-release channel and target one
+or more [VS Code profiles](https://code.visualstudio.com/docs/editor/profiles):
+
+```bash
+42space add vscode:ms-python.python --pre-release           # follow pre-releases
+42space add vscode:ms-python.python --stable                # back to stable releases
+42space add vscode:ms-python.python --profile Python        # only in the "Python" profile
+42space add vscode:esbenp.prettier-vscode --profile Web --profile Default   # several profiles
+42space remove vscode:esbenp.prettier-vscode --profile Web  # keep it in the others
+
+42space vscode            # version, channel, profiles and install state of every extension
+42space vscode profiles   # profiles VS Code knows about, and which ones the manifest needs
+```
+
+```toml
+# tools.d/vscode-extensions.toml (hand edits are fine; run `42space sync` afterwards)
+packages = ["esbenp.prettier-vscode", "ms-python.python"]
+
+[package_options."ms-python.python"]
+pre_release = true
+profiles = ["Python"]
+```
+
+- Without `profiles`, an extension goes to the default profile. `Default`
+  names it explicitly.
+- Profiles themselves are created in VS Code (Manage › Profiles). They live
+  in `~/.config/Code`, which is in HOME, so they follow you to every machine.
+  `42space doctor` reports profiles the manifest uses that don't exist.
+- The locked version is installed everywhere, pre-releases included.
+  Changing channel drops the old lock entry, so the next sync fetches the
+  newest version on the new channel.
+- `42space scan` offers to adopt extensions still stored in HOME without
+  re-downloading them, and keeps the channel you chose in VS Code.
+
 ## Versions, upgrades and rollback
 
 npm globals, uv tools and VS Code extensions resolve to exact versions in
@@ -183,5 +224,6 @@ ruff check src
 ```
 
 All roots can be redirected with `SPACE42_HOME`, `SPACE42_GOINFRE`,
-`SPACE42_USER`, `SPACE42_MACHINE_ID` and `SPACE42_OFFLINE`. See
+`SPACE42_USER`, `SPACE42_MACHINE_ID` and `SPACE42_OFFLINE`. Set
+`SPACE42_DEBUG=1` to get a traceback instead of the one-line error. See
 `~/MyPrjects/42env/PLAN.md` for the architecture and roadmap.
