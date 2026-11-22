@@ -258,6 +258,27 @@ class VscodeTest(Sandbox):
         data = manifest.read_spec_data(self.paths, "vscode-extensions")
         self.assertEqual((data["packages"], data.get("package_options", {})), ([], {}))
 
+    def test_vscode_list_and_profiles(self) -> None:
+        self.make_profile("Python", "-1a2b")
+        self.cli("add", "vscode:ms-python.python", "--profile", "Python", "--pre-release")
+        self.cli("add", "vscode:humao.rest-client")
+        code, out = self.cli("vscode")
+        self.assertEqual(code, 0, out)
+        self.assertIn("2 managed", out)
+        python = next(line for line in out.splitlines() if "ms-python.python" in line)
+        for text in ("10.0.0-pre", "pre-release", "Python", "✓ installed"):
+            self.assertIn(text, python)
+        data = manifest.read_spec_data(self.paths, "vscode-extensions")
+        data["package_options"]["humao.rest-client"] = {"profiles": ["Gone"]}
+        manifest.save_spec(self.paths, data)
+        code, out = self.cli("vscode", "profiles")
+        self.assertEqual(code, 1)
+        self.assertIn("Python", out)
+        self.assertIn("Gone", out)
+        self.assertIn("does not exist", out)
+        _code, out = self.cli("vscode", "list")
+        self.assertIn("✗ no profile Gone", out)
+
     def test_profile_sharing_default_extensions(self) -> None:
         self.make_profile("Shared", "-5e6f", shared=True)
         self.cli("add", "vscode:humao.rest-client", "--profile", "Shared", "--no-sync")
