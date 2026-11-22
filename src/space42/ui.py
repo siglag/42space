@@ -55,9 +55,10 @@ def fail(message: str) -> int:
     return 1
 
 
-def hint(message: str) -> None:
-    """A follow-up line under an error or warning: what to do next."""
-    print(color(DIM, f"hint: {message}", sys.stderr), file=sys.stderr)
+def hint(message: str, stream=None) -> None:
+    """A follow-up line under an error or warning: what to do next (stderr unless told otherwise)."""
+    stream = stream or sys.stderr
+    print(color(DIM, f"hint: {message}", stream), file=stream)
 
 
 def print_report(report: syncmod.Report, verbose: bool = True) -> None:
