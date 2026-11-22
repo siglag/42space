@@ -53,6 +53,8 @@ def cmd_add(paths: Paths, args) -> int:
     ensure_initialized(paths)
     target: str = args.tool
     facts = machine.facts()
+    if (args.pre_release or args.profile) and not target.startswith("vscode:"):
+        return fail("--pre-release and --profile are only valid with vscode:<extension-id>")
     try:
         if target.startswith("npm:"):
             requires = ["node"] if manifest.read_spec_data(paths, "node") else []
@@ -134,6 +136,7 @@ def cmd_remove(paths: Paths, args) -> int:
         if not data or package not in data.get("packages", []):
             return fail(f"{package} is not managed")
         data["packages"].remove(package)
+        data.get("package_options", {}).pop(package.lower(), None)
         manifest.save_spec(paths, data)
         print(f"{success('removed')} {package} from {name} {muted('(installed files stay until reinstall)')}")
     elif file.exists():
