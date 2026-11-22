@@ -73,6 +73,25 @@ class LockTest(Sandbox):
         self.assertTrue((self.paths.bin / "typescript").exists())
         self.assertIn("lock file saved but not committed: git commit failed", report.warnings)
 
+    def test_lock_commit_is_pushed_with_auto_push(self) -> None:
+        import subprocess
+
+        from space42 import gitsync
+        from space42.config import set_value
+
+        if not gitsync.available():
+            self.skipTest("git missing")
+        gitsync.ensure_repo(self.paths)
+        bare = self.home / "remote.git"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(bare)], check=True)
+        gitsync.set_remote(self.paths, str(bare))
+        set_value(self.paths, "remote", "auto_push", True)
+        manifest.save_spec(self.paths, {"name": "npm-globals", "strategy": "npm-global", "packages": ["typescript"]})
+        gitsync.push(self.paths)
+        code, _ = self.sync()
+        self.assertEqual(code, 0)
+        self.assertEqual(gitsync.unpushed(self.paths), [])
+
     def test_other_machine_converges_to_locked_version(self) -> None:
         manifest.save_spec(self.paths, {"name": "npm-globals", "strategy": "npm-global", "packages": ["typescript"]})
         self.sync()

@@ -452,9 +452,15 @@ def _locked_run(paths: Paths, cfg: dict[str, Any], generation: str, report: Repo
         generation = manifest.write_generation(paths)  # the lock is part of the desired state
         if cfg["remote"].get("auto_commit", True):
             try:
-                gitsync.commit(paths, "42space: lock package versions")
+                committed = gitsync.commit(paths, "42space: lock package versions")
             except RuntimeError as caught:  # never leave PATH half-built over a commit
+                committed = False
                 report.warnings.append(f"lock file saved but not committed: {caught}")
+            if committed and cfg["remote"].get("auto_push") and gitsync.remote_url(paths):
+                try:
+                    gitsync.push(paths)
+                except RuntimeError as caught:
+                    report.warnings.append(f"lock file committed but not pushed: {caught}")
     paths_list, variables = environment(paths, cfg, specs, steps)
     build_bin(env, specs, steps, report)
     apply_links(env, specs, steps, report)
