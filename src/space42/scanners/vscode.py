@@ -7,7 +7,7 @@ from ..fsutil import human_bytes
 from ..inbox import Candidate
 from ..manifest import ToolSpec
 from ..paths import Paths
-from ..strategies import _package_name, _vscode_index
+from ..strategies import _package_name, _vscode_entries, vscode_channel
 
 
 def extensions(paths: Paths, specs: dict[str, ToolSpec]) -> list[Candidate]:
@@ -19,10 +19,13 @@ def extensions(paths: Paths, specs: dict[str, ToolSpec]) -> list[Candidate]:
                           hint="moved to goinfre without re-downloading; other machines reinstall them from the list")]
     spec = specs.get(vscode.SPEC_NAME)
     managed = {_package_name(p).lower() for p in spec.packages} if spec else set()
-    installed = _vscode_index(paths.tools / "vscode-extensions")
-    return [
-        Candidate("vscode", extension, f"VS Code extension {extension} is not tracked",
-                  {"type": "add", "target": f"vscode:{extension}"})
-        for extension in sorted(installed)
-        if extension not in managed
-    ]
+    installed = _vscode_entries(paths.tools / "vscode-extensions")
+    found = []
+    for extension, entry in sorted(installed.items()):
+        if extension in managed:
+            continue
+        action = {"type": "add", "target": f"vscode:{extension}"}
+        if vscode_channel(entry):
+            action["flags"] = ["--pre-release"]
+        found.append(Candidate("vscode", extension, f"VS Code extension {extension} is not tracked", action))
+    return found

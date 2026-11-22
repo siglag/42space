@@ -22,7 +22,7 @@ def schedule_next_scan(paths: Paths, hours: float) -> None:
 
 def describe(action: dict[str, str]) -> str:
     if action.get("type") == "add":
-        return f"42space add {action['target']}"
+        return " ".join(["42space add", action["target"], *action.get("flags", [])])
     if action.get("type") == "env_set":
         return f"42space env set {action['value']}"
     if action.get("type") == "vscode_adopt":
@@ -82,7 +82,7 @@ def _apply(paths: Paths, action: dict[str, str]) -> bool:
     from .tools import cmd_add
 
     if action["type"] == "add":
-        return cmd_add(paths, _add_args(action["target"])) == 0
+        return cmd_add(paths, _add_args(action["target"], *action.get("flags", []))) == 0
     if action["type"] == "vscode_adopt":
         try:
             adopted = vscode.adopt(paths)
