@@ -125,6 +125,16 @@ class VscodeTest(Sandbox):
         self.assertEqual(lockfile.get(self.paths, "vscode-extensions")["humao.rest-client"], "0.25.1")
         self.assertEqual(self.log.read_text(), "")  # nothing downloaded
 
+    def test_adoption_keeps_the_pre_release_channel(self) -> None:
+        write_extensions(self.home_dir, {"ms-python.python": "2026.11.0"}, pre_release=True)
+        self.cli("scan")
+        self.cli("review", "--yes")
+        spec = manifest.read_spec_data(self.paths, "vscode-extensions")
+        self.assertEqual(spec["package_options"], {"ms-python.python": {"pre_release": True}})
+        write_extensions(self.extensions, {"ms-python.python": "2026.11.0", "a.b": "1.0.0"}, pre_release=True)
+        (candidate,) = vscode_scanner.extensions(self.paths, manifest.load_specs(self.paths))
+        self.assertEqual(candidate.action, {"type": "add", "target": "vscode:a.b", "flags": ["--pre-release"]})
+
     def test_new_machine_reinstalls_locked_versions(self) -> None:
         self.cli("scan")
         self.cli("review", "--yes")
