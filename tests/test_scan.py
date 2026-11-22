@@ -108,7 +108,7 @@ class ReviewTest(Sandbox):
         (self.paths.tools / "npm-global" / "lib" / "node_modules" / "left-pad").mkdir(parents=True)
         self.cli("scan")
         with self.env(SPACE42_OFFLINE="1"):
-            code, out = self.cli("review", "--yes")
+            _code, out = self.cli("review", "--yes")
         self.assertNotIn("Traceback", out)
         self.assertEqual(manifest.read_spec_data(self.paths, "npm-globals")["packages"], ["left-pad"])
         self.assertEqual(inbox.pending(self.paths), [])
