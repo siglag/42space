@@ -103,6 +103,26 @@ def validate(data: dict[str, Any], origin: str = "") -> list[str]:
             errors.append(f"{where}source.url is required for {strategy}")
     if strategy in PACKAGE_STRATEGIES and not isinstance(data.get("packages", []), list):
         errors.append(f"{where}'packages' must be a list")
+    if strategy == "vscode-ext":
+        options = data.get("package_options", {})
+        if not isinstance(options, dict):
+            errors.append(f"{where}'package_options' must be a table")
+        else:
+            packages = {str(package).lower() for package in data.get("packages", [])}
+            for extension, option in options.items():
+                if str(extension).lower() not in packages:
+                    errors.append(f"{where}package_options references unmanaged extension {extension!r}")
+                if not isinstance(option, dict):
+                    errors.append(f"{where}options for {extension!r} must be a table")
+                    continue
+                if set(option) - {"pre_release", "profile"}:
+                    errors.append(f"{where}unsupported options for {extension!r}")
+                if "pre_release" in option and not isinstance(option["pre_release"], bool):
+                    errors.append(f"{where}{extension!r}.pre_release must be boolean")
+                if "profile" in option and (
+                    not isinstance(option["profile"], str) or not option["profile"].strip()
+                ):
+                    errors.append(f"{where}{extension!r}.profile must be a non-empty string")
     if strategy == "uv-python" and not (data.get("versions") or data.get("version")):
         errors.append(f"{where}uv-python needs 'versions'")
     if strategy == "script":
