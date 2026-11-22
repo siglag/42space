@@ -330,6 +330,30 @@ def _vscode_package(prefix: Path, name: str, entry: dict[str, Any]) -> dict[str,
     return None
 
 
+def _vscode_profile_entry(home: Path, profile: str, extension: str) -> dict[str, Any] | None:
+    """Find an extension's record in a named VS Code profile."""
+    user_dir = home / ".config" / "Code" / "User"
+    try:
+        storage = json.loads((user_dir / "globalStorage" / "storage.json").read_text())
+        profiles = storage.get("userDataProfiles", [])
+    except (OSError, ValueError):
+        return None
+    location = next(
+        (item.get("location") for item in profiles if item.get("name") == profile),
+        None,
+    )
+    if not isinstance(location, str):
+        return None
+    try:
+        entries = json.loads((user_dir / "profiles" / location / "extensions.json").read_text())
+    except (OSError, ValueError):
+        return None
+    return next(
+        (entry for entry in entries if entry.get("identifier", {}).get("id", "").lower() == extension),
+        None,
+    )
+
+
 class VscodeExtensionStrategy(Strategy):
     """VS Code extensions installed into goinfre; ~/.vscode/extensions links there."""
 
@@ -383,7 +407,16 @@ class VscodeExtensionStrategy(Strategy):
             channel_ok = not options.get("pre_release") or bool(
                 entry and entry.get("metadata", {}).get("isPreReleaseVersion")
             )
-            if (not entry or not package or not channel_ok
+            profile_ok = True
+            if options.get("profile"):
+                profile_entry = _vscode_profile_entry(
+                    env.paths.home, options["profile"], name
+                )
+                profile_ok = bool(
+                    profile_entry and entry
+                    and profile_entry.get("version") == entry.get("version")
+                )
+            if (not entry or not package or not channel_ok or not profile_ok
                     or (pinned and entry.get("version") != pinned)):
                 missing.append(extension)
         return missing
