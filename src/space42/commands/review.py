@@ -70,14 +70,19 @@ def _print(candidate: Candidate, prefix: str = "") -> None:
         print(muted(f"    {candidate.hint}"))
 
 
+def _add_args(*argv: str) -> argparse.Namespace:
+    """Arguments for `42space add`, with every option at its command-line default."""
+    from ..cli import build_parser
+
+    return build_parser().parse_args(["add", *argv, "--no-sync"])
+
+
 def _apply(paths: Paths, action: dict[str, str]) -> bool:
     from .environment import cmd_env
     from .tools import cmd_add
 
     if action["type"] == "add":
-        args = argparse.Namespace(tool=action["target"], url=None, binary=False, strip=1, bin=None,
-                                  sha256=None, prefer_system=None, no_sync=True)
-        return cmd_add(paths, args) == 0
+        return cmd_add(paths, _add_args(action["target"])) == 0
     if action["type"] == "vscode_adopt":
         try:
             adopted = vscode.adopt(paths)
@@ -88,8 +93,8 @@ def _apply(paths: Paths, action: dict[str, str]) -> bool:
         return True
     if action["type"] == "add_url":
         archive = bool(journal.ARCHIVE.search(action["url"]))
-        args = argparse.Namespace(tool=f"{action['name']}@{action['version']}", url=action["url"], binary=not archive,
-                                  strip=1, bin=None, sha256=None, prefer_system=None, no_sync=True)
+        extra = [] if archive else ["--binary"]
+        args = _add_args(f"{action['name']}@{action['version']}", "--url", action["url"], *extra)
         return cmd_add(paths, args) == 0
     if action["type"] == "env_set":
         return cmd_env(paths, argparse.Namespace(action="set", value=action["value"])) == 0
