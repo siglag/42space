@@ -35,6 +35,78 @@ class CliTest(Sandbox):
         log = subprocess.run(["git", "-C", str(self.paths.repo), "log", "--oneline"], capture_output=True, text=True, check=False)
         self.assertIn("add hello 1.0.0", log.stdout)
 
+    def test_failed_commit_does_not_stop_the_change(self) -> None:
+        from unittest import mock
+
+        def broken(*args, **kwargs):
+            raise RuntimeError("git commit failed: Please tell me who you are")
+
+        with mock.patch.object(gitsync, "commit", broken):
+            code, out = self.cli("env", "set", "EDITOR=nvim")
+        self.assertEqual(code, 0, out)
+        self.assertIn("saved, but not committed", out)
+        self.assertIn("export EDITOR='nvim'", self.paths.env_sh.read_text())
+
+    def test_log_lists_env_repo_commits(self) -> None:
+        if not gitsync.available():
+            self.skipTest("git missing")
+        self.cli("env", "set", "EDITOR=nvim")
+        self.cli("env", "set", "PAGER=less")
+        code, out = self.cli("log", "-n", "1", "-p")
+        self.assertEqual(code, 0, out)
+        self.assertIn("42space: env set PAGER", out)
+        self.assertNotIn("env set EDITOR", out)
+        self.assertIn("PAGER", out.split("env set PAGER", 1)[1])
+
+    def test_remote_status_lists_unpushed_and_uncommitted(self) -> None:
+        if not gitsync.available():
+            self.skipTest("git missing")
+        bare = self.home / "remote.git"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(bare)], check=True)
+        self.cli("remote", "set", str(bare))
+        self.cli("remote", "push")
+        self.cli("env", "set", "EDITOR=nvim")
+        (self.paths.tools_d / "hand.toml").write_text("# hand edit\n")
+        code, out = self.cli("remote", "status")
+        self.assertEqual(code, 0, out)
+        self.assertIn("1 commit(s) not pushed", out)
+        self.assertIn("42space: env set EDITOR", out)
+        self.assertIn("1 file(s) not committed", out)
+        self.assertIn("tools.d/hand.toml", out)
+        _code, out = self.cli("status")
+        self.assertIn("1 commit not pushed, 1 file not committed", out)
+        _code, out = self.cli("doctor")
+        self.assertIn("other machines do not see them yet", out)
+        (self.paths.tools_d / "hand.toml").unlink()
+        self.cli("remote", "push")
+        _code, out = self.cli("status")
+        self.assertNotIn("not pushed", out)
+        _code, out = self.cli("remote", "status")
+        self.assertIn("everything is committed and pushed", out)
+
+    def test_toggle_auto_commit_and_push(self) -> None:
+        if not gitsync.available():
+            self.skipTest("git missing")
+        self.cli("init")
+        code, out = self.cli("remote", "auto-push", "on")
+        self.assertEqual(code, 1)
+        self.assertIn("remote set", out)
+        bare = self.home / "remote.git"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(bare)], check=True)
+        self.cli("remote", "set", str(bare))
+        self.assertEqual(self.cli("remote", "auto-push", "on")[0], 0)
+        text = self.paths.config_file.read_text()
+        self.assertIn("# What a new or out-of-date machine does", text)  # comments kept
+        self.assertEqual(tomllib.loads(text)["remote"], {"auto_push": True})
+        self.assertIn("auto-push: on", self.cli("remote", "auto-push")[1])
+        self.cli("env", "set", "EDITOR=nvim")  # pushed by itself
+        self.assertIn("everything is committed and pushed", self.cli("remote", "status")[1])
+        self.cli("remote", "auto-commit", "off")
+        self.cli("env", "set", "PAGER=less")
+        self.assertIn("env.toml", self.cli("remote", "status")[1])
+        self.assertIn("already off", self.cli("remote", "auto-commit", "off")[1])
+        self.assertEqual(self.cli("remote", "auto-commit", "maybe")[0], 1)
+
     def test_env_and_path_commands(self) -> None:
         self.assertEqual(self.cli("env", "set", "EDITOR=nvim")[0], 0)
         self.assertEqual(self.cli("path", "add", f"{self.home}/scripts")[0], 0)
@@ -47,12 +119,76 @@ class CliTest(Sandbox):
         self.assertEqual(self.cli("env", "unset", "EDITOR")[0], 0)
         self.assertNotIn("EDITOR", self.paths.env_sh.read_text())
 
+    def test_env_unset_errors_name_the_variable(self) -> None:
+        self.assertIn("usage: 42space env unset KEY", self.cli("env", "unset")[1])
+        self.cli("env", "set", "EDITOR=nvim")
+        code, out = self.cli("env", "unset", "PAGER")
+        self.assertEqual(code, 1)
+        self.assertIn("PAGER is not a managed variable (managed: EDITOR)", out)
+
+    def test_journal_rejects_non_positive_counts(self) -> None:
+        code, out = self.cli("journal", "-n", "0")
+        self.assertEqual(code, 1)
+        self.assertIn("-n must be at least 1", out)
+
+    def test_sync_without_goinfre_explains_itself(self) -> None:
+        with self.env(SPACE42_GOINFRE=str(self.home / "missing")):
+            self.paths = type(self.paths).detect()
+            code, out = self.cli("sync")
+        self.assertEqual(code, 1)
+        self.assertIn("nothing can be installed on this machine", out)
+        self.assertNotIn("0 ok", out)
+
     def test_package_add_and_remove(self) -> None:
         self.cli("add", "npm:typescript", "--no-sync")
         self.cli("add", "npm:eslint", "--no-sync")
         self.assertEqual(manifest.read_spec_data(self.paths, "npm-globals")["packages"], ["eslint", "typescript"])
         self.cli("remove", "npm:eslint")
         self.assertEqual(manifest.read_spec_data(self.paths, "npm-globals")["packages"], ["typescript"])
+
+    def test_typo_suggests_the_closest_command(self) -> None:
+        buffer = io.StringIO()
+        with contextlib.redirect_stderr(buffer), self.assertRaises(SystemExit) as raised:
+            cli.main(["stauts"])
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("did you mean 'status'?", buffer.getvalue())
+        self.assertIn("42space --help", buffer.getvalue())
+
+    def test_unexpected_errors_do_not_print_tracebacks(self) -> None:
+        def boom(paths, args):
+            raise KeyError("x")
+
+        def closed(paths, args):
+            raise EOFError
+
+        original = dict(cli.HANDLERS)
+        try:
+            cli.HANDLERS["status"] = boom
+            code, out = self.cli("status")
+            self.assertEqual(code, 1)
+            self.assertIn("unexpected KeyError", out)
+            self.assertIn("SPACE42_DEBUG=1", out)
+            self.assertNotIn("Traceback", out)
+            cli.HANDLERS["status"] = closed
+            code, out = self.cli("status")
+            self.assertEqual((code, out.strip()), (130, "cancelled"))
+        finally:
+            cli.HANDLERS.update(original)
+
+    def test_help_groups_every_command(self) -> None:
+        text = cli.build_parser().format_help()
+        grouped = {name for _title, names in cli.GROUPS for name in names}
+        self.assertEqual(grouped, set(cli.HANDLERS))
+        self.assertIn("examples:", text)
+
+    def test_remove_rejects_paths_outside_tools_d(self) -> None:
+        self.cli("init")
+        outside = self.paths.repo / "keep.toml"
+        outside.write_text("")
+        code, out = self.cli("remove", "../keep")
+        self.assertEqual(code, 1)
+        self.assertIn("not managed", out)
+        self.assertTrue(outside.exists())
 
     def test_shell_install_uninstall_round_trip(self) -> None:
         zshrc = self.home / ".zshrc"

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 
 from . import sync as syncmod
@@ -15,6 +16,18 @@ def color(code: str, text: str, stream=None) -> str:
     if not stream.isatty() or os.environ.get("NO_COLOR"):
         return text
     return f"{code}{text}{RESET}"
+
+
+ANSI = re.compile(r"\033\[[0-9;]*m")
+
+
+def visible_len(text: str) -> int:
+    return len(ANSI.sub("", text))
+
+
+def pad(text: str, width: int) -> str:
+    """Left-align to ``width`` visible columns, ignoring colour codes."""
+    return text + " " * max(0, width - visible_len(text))
 
 
 def label(text: str) -> str:
@@ -40,6 +53,12 @@ def muted(text: str) -> str:
 def fail(message: str) -> int:
     print(f"{error('error:')} {message}", file=sys.stderr)
     return 1
+
+
+def hint(message: str, stream=None) -> None:
+    """A follow-up line under an error or warning: what to do next (stderr unless told otherwise)."""
+    stream = stream or sys.stderr
+    print(color(DIM, f"hint: {message}", stream), file=stream)
 
 
 def print_report(report: syncmod.Report, verbose: bool = True) -> None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import re
 import tomllib
 from typing import Any
 
@@ -126,3 +127,28 @@ def save_env(paths: Paths, data: dict[str, Any]) -> None:
         "Edit with `42space env` / `42space path`, or by hand followed by `42space sync`."
     )
     atomic_write(paths.env_file, tomlw.dumps(body, header=header))
+
+
+def set_value(paths: Paths, section: str, key: str, value: bool) -> bool:
+    """Set ``[section] key`` in config.toml, keeping comments and layout. Returns True if it changed."""
+    text = paths.config_file.read_text() if paths.config_file.exists() else CONFIG_TEMPLATE
+    literal = "true" if value else "false"
+    lines = text.splitlines()
+    header = next((i for i, line in enumerate(lines) if line.strip() == f"[{section}]"), None)
+    if header is None:
+        lines += ["", f"[{section}]", f"{key} = {literal}"]
+    else:
+        end = next((i for i in range(header + 1, len(lines)) if lines[i].lstrip().startswith("[")), len(lines))
+        existing = next(
+            (i for i in range(header + 1, end) if re.match(rf"^\s*{re.escape(key)}\s*=", lines[i])), None
+        )
+        if existing is None:
+            lines.insert(header + 1, f"{key} = {literal}")
+        else:
+            lines[existing] = f"{key} = {literal}"
+    updated = "\n".join(lines) + "\n"
+    tomllib.loads(updated)  # never write a file that no longer parses
+    if updated == text:
+        return False
+    atomic_write(paths.config_file, updated)
+    return True

@@ -85,3 +85,48 @@ def pull(paths: Paths) -> str:
             f"{paths.repo}:\n{(process.stderr or process.stdout).strip()}"
         )
     return process.stdout.strip()
+
+
+def history(paths: Paths, limit: int = 0, patch: bool = False) -> list[dict[str, str]]:
+    """Commits of the env repo, newest first: hash, relative date, subject (and patch)."""
+    if not is_repo(paths) or git(paths, "rev-parse", "--verify", "-q", "HEAD", check=False).returncode:
+        return []
+    args = ["log", "--format=%x1e%h%x1f%cr%x1f%s"]
+    if limit:
+        args.append(f"-{limit}")
+    if patch:
+        args += ["-p", "--stat"]
+    commits = []
+    for record in git(paths, *args).stdout.split("\x1e")[1:]:
+        header, _, body = record.partition("\n")
+        sha, when, subject = header.split("\x1f", 2)
+        commits.append({"sha": sha, "when": when, "subject": subject, "patch": body.strip("\n")})
+    return commits
+
+
+def unpushed(paths: Paths) -> list[str] | None:
+    """Short hashes of commits the remote does not have (None without a remote)."""
+    if remote_url(paths) is None or git(paths, "rev-parse", "--verify", "-q", "HEAD", check=False).returncode:
+        return None
+    tracking = git(paths, "rev-parse", "--verify", "-q", "refs/remotes/origin/main", check=False)
+    ref = "HEAD" if tracking.returncode else "refs/remotes/origin/main..HEAD"  # never pushed: everything
+    return git(paths, "log", "--format=%h", ref).stdout.split()
+
+
+def uncommitted(paths: Paths) -> list[str]:
+    """`git status --porcelain` lines: files changed but not committed."""
+    if not is_repo(paths):
+        return []
+    return [line for line in git(paths, "status", "--porcelain", "--untracked-files=all").stdout.splitlines() if line.strip()]
+
+
+def summary(paths: Paths) -> str | None:
+    """'N commits not pushed, M files not committed', or None when there is nothing to share."""
+    parts = []
+    pending = unpushed(paths) or []
+    if pending:
+        parts.append(f"{len(pending)} commit{'s' if len(pending) != 1 else ''} not pushed")
+    changes = uncommitted(paths)
+    if changes:
+        parts.append(f"{len(changes)} file{'s' if len(changes) != 1 else ''} not committed")
+    return ", ".join(parts) or None

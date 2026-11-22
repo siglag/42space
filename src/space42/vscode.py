@@ -7,7 +7,7 @@ import shutil
 from . import lockfile, manifest
 from .fsutil import dir_size
 from .paths import Paths
-from .strategies import _vscode_index
+from .strategies import _vscode_entries, _vscode_index, vscode_channel
 
 SPEC_NAME = "vscode-extensions"
 HOME_DIR = ".vscode/extensions"
@@ -58,6 +58,9 @@ def adopt(paths: Paths) -> list[str]:
 
     data = manifest.read_spec_data(paths, SPEC_NAME) or new_spec()
     data["packages"] = sorted(set(data["packages"]) | set(installed))
+    for name, entry in _vscode_entries(target).items():
+        if vscode_channel(entry):  # keep following the channel chosen in VS Code
+            data.setdefault("package_options", {}).setdefault(name, {})["pre_release"] = True
     manifest.save_spec(paths, data)
     lockfile.update(paths, SPEC_NAME, installed, set(data["packages"]))
     return sorted(installed)

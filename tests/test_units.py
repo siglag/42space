@@ -123,3 +123,11 @@ class LegacyTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UiTest(unittest.TestCase):
+    def test_pad_ignores_colour_codes(self) -> None:
+        from space42 import ui
+
+        self.assertEqual(ui.pad("\033[32mok\033[0m", 5), "\033[32mok\033[0m   ")
+        self.assertEqual(ui.pad("toolong", 3), "toolong")

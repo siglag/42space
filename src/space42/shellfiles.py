@@ -24,7 +24,7 @@ COMMANDS: dict[str, str] = {
     "sync": "install/restore everything on this machine",
     "status": "show machine and tool state",
     "doctor": "diagnose problems and conflicts",
-    "add": "manage a new tool (node@22.11.0, npm:pkg, uv:pkg, python@3.11)",
+    "add": "manage a new tool (node@22.11.0, npm:pkg, uv:pkg, vscode:ext, python@3.11)",
     "remove": "stop managing a tool",
     "upgrade": "move tools to newer versions",
     "rollback": "return a tool to its previous version",
@@ -35,11 +35,13 @@ COMMANDS: dict[str, str] = {
     "quota": "show what fills the HOME quota",
     "relocate": "move a cache directory to goinfre",
     "gc": "delete unused versions and downloads",
+    "vscode": "list VS Code extensions, channels and profiles",
     "env": "manage environment variables",
     "path": "manage PATH entries",
     "shell": "install/uninstall shell integration",
     "migrate": "migrate from 42space v1 and report legacy setup",
     "remote": "git remote for the environment repo",
+    "log": "history of the environment repo",
     "init": "create the environment repo and goinfre layout",
     "enable": "init + install shell integration",
     "disable": "remove shell integration (data is kept)",
@@ -277,7 +279,9 @@ def completion_bash() -> str:
         '  elif [ "${COMP_WORDS[1]}" = recipe ]; then\n'
         '    COMPREPLY=( $(compgen -W "new show approve list" -- "$cur") )\n'
         '  elif [ "${COMP_WORDS[1]}" = remote ]; then\n'
-        '    COMPREPLY=( $(compgen -W "set show push pull" -- "$cur") )\n'
+        '    COMPREPLY=( $(compgen -W "set show status push pull auto-commit auto-push" -- "$cur") )\n'
+        '  elif [ "${COMP_WORDS[1]}" = vscode ]; then\n'
+        '    COMPREPLY=( $(compgen -W "list profiles" -- "$cur") )\n'
         '  elif [ "${COMP_WORDS[1]}" = env ] || [ "${COMP_WORDS[1]}" = path ]; then\n'
         '    COMPREPLY=( $(compgen -W "set unset list add remove" -- "$cur") )\n'
         "  else\n"
@@ -301,7 +305,8 @@ def completion_zsh() -> str:
         "    case $words[2] in\n"
         "      shell) _values 'action' install uninstall status ;;\n"
         "      recipe) _values 'action' new show approve list ;;\n"
-        "      remote) _values 'action' set show push pull ;;\n"
+        "      remote) _values 'action' set show status push pull auto-commit auto-push ;;\n"
+        "      vscode) _values 'action' list profiles ;;\n"
         "      env) _values 'action' set unset list ;;\n"
         "      path) _values 'action' add remove list ;;\n"
         "      *) _files ;;\n"
