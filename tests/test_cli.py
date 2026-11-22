@@ -84,6 +84,29 @@ class CliTest(Sandbox):
         _code, out = self.cli("remote", "status")
         self.assertIn("everything is committed and pushed", out)
 
+    def test_toggle_auto_commit_and_push(self) -> None:
+        if not gitsync.available():
+            self.skipTest("git missing")
+        self.cli("init")
+        code, out = self.cli("remote", "auto-push", "on")
+        self.assertEqual(code, 1)
+        self.assertIn("remote set", out)
+        bare = self.home / "remote.git"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(bare)], check=True)
+        self.cli("remote", "set", str(bare))
+        self.assertEqual(self.cli("remote", "auto-push", "on")[0], 0)
+        text = self.paths.config_file.read_text()
+        self.assertIn("# What a new or out-of-date machine does", text)  # comments kept
+        self.assertEqual(tomllib.loads(text)["remote"], {"auto_push": True})
+        self.assertIn("auto-push: on", self.cli("remote", "auto-push")[1])
+        self.cli("env", "set", "EDITOR=nvim")  # pushed by itself
+        self.assertIn("everything is committed and pushed", self.cli("remote", "status")[1])
+        self.cli("remote", "auto-commit", "off")
+        self.cli("env", "set", "PAGER=less")
+        self.assertIn("env.toml", self.cli("remote", "status")[1])
+        self.assertIn("already off", self.cli("remote", "auto-commit", "off")[1])
+        self.assertEqual(self.cli("remote", "auto-commit", "maybe")[0], 1)
+
     def test_env_and_path_commands(self) -> None:
         self.assertEqual(self.cli("env", "set", "EDITOR=nvim")[0], 0)
         self.assertEqual(self.cli("path", "add", f"{self.home}/scripts")[0], 0)

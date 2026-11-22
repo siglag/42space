@@ -64,3 +64,34 @@ def remote_status(paths: Paths) -> int:
     if pending:
         hint("send them with `42space remote push`", sys.stdout)
     return 0
+
+
+def remote_toggle(paths: Paths, setting: str, value: str | None) -> int:
+    """Show or switch auto_commit / auto_push in config.toml."""
+    from ..config import load_config, set_value
+
+    key = setting.replace("-", "_")
+    current = bool(load_config(paths)["remote"].get(key, key == "auto_commit"))
+    if value is None:
+        print(f"{setting}: {'on' if current else 'off'}")
+        return 0
+    wanted = {"on": True, "true": True, "yes": True, "off": False, "false": False, "no": False}.get(value.lower())
+    if wanted is None:
+        return fail(f"usage: 42space remote {setting} on|off")
+    if key == "auto_push" and wanted and not gitsync.remote_url(paths):
+        return fail("no remote to push to; run `42space remote set <git-url>` first")
+    if not set_value(paths, "remote", key, wanted):
+        print(f"{setting} is already {value.lower()}")
+        return 0
+    state = "on" if wanted else "off"
+    print(f"{success(setting + ' ' + state)} {muted('(saved in config.toml; applies on every machine)')}")
+    if gitsync.commit(paths, f"42space: turn {setting} {state}"):  # even with auto-commit off: record the switch
+        print(muted(f"committed: 42space: turn {setting} {state}"))
+    if key == "auto_push" and wanted:
+        pending = gitsync.unpushed(paths) or []
+        if pending:
+            hint(f"{len(pending)} earlier commit(s) are not pushed yet; send them with `42space remote push`",
+                 sys.stdout)
+    if key == "auto_commit" and not wanted:
+        hint("changes stay uncommitted until you commit them; `42space remote status` lists them", sys.stdout)
+    return 0
