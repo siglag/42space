@@ -101,6 +101,19 @@ def _apply(paths: Paths, action: dict[str, str]) -> bool:
     return False
 
 
+def _ask(candidate: Candidate) -> str:
+    """Prompt until the answer is one of the offered keys; Enter skips."""
+    first = ("a", "accept") if candidate.automatic else ("d", "done by hand")
+    keys = {first[0], "i", "s", "q"}
+    menu = "  ".join(f"{label(f'[{key}]')}{rest}" for key, rest in
+                     ((first[0], first[1][1:]), ("i", "gnore forever"), ("s", "kip"), ("q", "uit")))
+    while True:
+        answer = input(f"  {menu} ? ").strip().lower()[:1] or "s"
+        if answer in keys:
+            return answer
+        print(warning(f"  please answer {', '.join(sorted(keys))}"))
+
+
 def cmd_review(paths: Paths, args) -> int:
     items = inbox.pending(paths)
     if not items:
@@ -108,11 +121,15 @@ def cmd_review(paths: Paths, args) -> int:
         return 0
     interactive = sys.stdin.isatty() and not args.list and not args.yes
     if not interactive and not args.yes:
+        print(label(f"{len(items)} finding(s) to review"))
         for candidate in items:
             _print(candidate, "• ")
+        if not args.list:
+            print(muted("\nrun `42space review` in a terminal to decide, or `42space review --yes` to accept the fixes"))
         return 0
 
     accepted: set[str] = set()
+    tally = {"accepted": 0, "done": 0, "ignored": 0, "skipped": 0, "failed": 0}
     changed = False
     for index, candidate in enumerate(items, 1):
         key = json.dumps(candidate.action, sort_keys=True)
@@ -123,20 +140,31 @@ def cmd_review(paths: Paths, args) -> int:
             answer = "a" if candidate.automatic else "s"
         else:
             print()
-            _print(candidate, f"[{index}/{len(items)}] ")
-            options = "[a]ccept " if candidate.automatic else "[d]one by hand "
-            answer = input(f"  {options}[i]gnore forever, [s]kip, [q]uit? ").strip().lower()[:1]
+            _print(candidate, f"{muted(f'[{index}/{len(items)}]')} ")
+            answer = _ask(candidate)
         if answer == "q":
+            tally["skipped"] += len(items) - index + 1
             break
-        if answer == "a" and candidate.automatic:
+        if answer == "a":
             if _apply(paths, candidate.action):
                 inbox.resolve(paths, candidate.id)
                 accepted.add(key)
                 changed = True
+                tally["accepted"] += 1
+            else:
+                tally["failed"] += 1
         elif answer == "d":
             inbox.resolve(paths, candidate.id)
+            tally["done"] += 1
         elif answer == "i":
             inbox.resolve(paths, candidate.id, ignore=True)
+            tally["ignored"] += 1
+        else:
+            tally["skipped"] += 1
+    summary = ", ".join(f"{count} {word}" for word, count in tally.items() if count)
+    if summary:
+        print()
+        print((warning if tally["failed"] else success)(f"review: {summary}"))
     if changed and paths.goinfre_available():
         return run_sync(paths, verbose=False)
     return 0
