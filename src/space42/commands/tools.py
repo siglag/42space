@@ -128,23 +128,25 @@ def cmd_add(paths: Paths, args) -> int:
 
 
 def cmd_remove(paths: Paths, args) -> int:
-    file = manifest.spec_file(paths, args.tool)
     if args.tool.startswith(("npm:", "uv:", "vscode:")):
         kind, package = args.tool.split(":", 1)
         name = {"npm": "npm-globals", "uv": "uv-tools", "vscode": vscode.SPEC_NAME}[kind]
         data = manifest.read_spec_data(paths, name)
-        if not data or package not in data.get("packages", []):
-            return fail(f"{package} is not managed")
+        packages = data.get("packages", []) if data else []
+        if kind == "vscode":  # extension ids are case-insensitive
+            package = next((p for p in packages if p.lower() == package.lower()), package)
+        if package not in packages:
+            return fail(f"{package} is not managed (see `42space status`)")
         data["packages"].remove(package)
         data.get("package_options", {}).pop(package.lower(), None)
         manifest.save_spec(paths, data)
         print(f"{success('removed')} {package} from {name} {muted('(installed files stay until reinstall)')}")
-    elif file.exists():
+    elif manifest.NAME_RE.match(args.tool) and (file := manifest.spec_file(paths, args.tool)).exists():
         file.unlink()
         (paths.receipts / f"{args.tool}.json").unlink(missing_ok=True)
         print(f"{success('removed')} {args.tool} {muted('(files stay until `42space gc`)')}")
     else:
-        return fail(f"{args.tool} is not managed")
+        return fail(f"{args.tool} is not managed (see `42space status`)")
     record_change(paths, f"42space: remove {args.tool}")
     return run_sync(paths, quiet=True) if paths.goinfre_available() else 0
 

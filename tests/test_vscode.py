@@ -168,5 +168,5 @@ class VscodeTest(Sandbox):
         self.cli("add", "vscode:ms-python.python", "--no-sync")
         spec = manifest.read_spec_data(self.paths, "vscode-extensions")
         self.assertEqual(spec["links"], {"~/.vscode/extensions": "{tools}/vscode-extensions"})
-        self.cli("remove", "vscode:ms-python.python")
+        self.cli("remove", "vscode:MS-Python.Python")
         self.assertEqual(manifest.read_spec_data(self.paths, "vscode-extensions")["packages"], [])
