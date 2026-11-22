@@ -225,6 +225,21 @@ class VscodeTest(Sandbox):
         options = manifest.read_spec_data(self.paths, "vscode-extensions")["package_options"]
         self.assertEqual(options, {"humao.rest-client": {"profiles": ["Python", "Web"]}})
 
+    def test_remove_from_one_profile(self) -> None:
+        self.make_profile("Python", "-1a2b")
+        self.make_profile("Web", "-3c4d")
+        self.cli("add", "vscode:esbenp.prettier-vscode", "--profile", "Python", "--profile", "Web")
+        code, out = self.cli("remove", "vscode:esbenp.prettier-vscode", "--profile", "Web")
+        self.assertEqual(code, 0, out)
+        data = manifest.read_spec_data(self.paths, "vscode-extensions")
+        self.assertEqual(data["package_options"]["esbenp.prettier-vscode"], {"profiles": ["Python"]})
+        code, out = self.cli("remove", "vscode:esbenp.prettier-vscode", "--profile", "Web")
+        self.assertEqual(code, 1)
+        self.assertIn("not installed in profile Web", out)
+        self.cli("remove", "vscode:esbenp.prettier-vscode", "--profile", "Python")
+        data = manifest.read_spec_data(self.paths, "vscode-extensions")
+        self.assertEqual((data["packages"], data.get("package_options", {})), ([], {}))
+
     def test_profile_sharing_default_extensions(self) -> None:
         self.make_profile("Shared", "-5e6f", shared=True)
         self.cli("add", "vscode:humao.rest-client", "--profile", "Shared", "--no-sync")
