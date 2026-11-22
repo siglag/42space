@@ -382,7 +382,10 @@ class VscodeExtensionStrategy(Strategy):
             options = self._options(spec, name)
             locked = lockfile.get(env.paths, spec.name).get(name)
             entry = _vscode_entries(prefix).get(name, {})
-            channel_changed = options.get("pre_release", False) and not entry.get("metadata", {}).get("isPreReleaseVersion", False)
+            channel_changed = options.get("pre_release", False) and (
+                not entry.get("metadata", {}).get("isPreReleaseVersion", False)
+                or (locked and entry.get("version") != locked)
+            )
             requested = extension if channel_changed or not locked else f"{extension}@{locked}"
             command = [code, "--extensions-dir", str(prefix)]
             if options.get("profile"):
