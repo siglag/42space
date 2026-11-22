@@ -107,6 +107,7 @@ examples:
     "remote": """\
 examples:
   42space remote set git@github.com:<you>/42space-env.git
+  42space remote status       commits not pushed and files not committed
   42space remote push
   42space remote pull && 42space sync""",
     "log": """\
@@ -270,7 +271,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-p", "--patch", action="store_true", help="also show what each commit changed")
 
     p = command("remote")
-    p.add_argument("action", choices=("set", "show", "push", "pull"))
+    p.add_argument("action", choices=("set", "show", "status", "push", "pull"))
     p.add_argument("url", nargs="?", metavar="URL")
     return parser
 

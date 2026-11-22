@@ -58,6 +58,26 @@ class CliTest(Sandbox):
         self.assertNotIn("env set EDITOR", out)
         self.assertIn("PAGER", out.split("env set PAGER", 1)[1])
 
+    def test_remote_status_lists_unpushed_and_uncommitted(self) -> None:
+        if not gitsync.available():
+            self.skipTest("git missing")
+        bare = self.home / "remote.git"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(bare)], check=True)
+        self.cli("remote", "set", str(bare))
+        self.cli("remote", "push")
+        self.cli("env", "set", "EDITOR=nvim")
+        (self.paths.tools_d / "hand.toml").write_text("# hand edit\n")
+        code, out = self.cli("remote", "status")
+        self.assertEqual(code, 0, out)
+        self.assertIn("1 commit(s) not pushed", out)
+        self.assertIn("42space: env set EDITOR", out)
+        self.assertIn("1 file(s) not committed", out)
+        self.assertIn("tools.d/hand.toml", out)
+        (self.paths.tools_d / "hand.toml").unlink()
+        self.cli("remote", "push")
+        _code, out = self.cli("remote", "status")
+        self.assertIn("everything is committed and pushed", out)
+
     def test_env_and_path_commands(self) -> None:
         self.assertEqual(self.cli("env", "set", "EDITOR=nvim")[0], 0)
         self.assertEqual(self.cli("path", "add", f"{self.home}/scripts")[0], 0)

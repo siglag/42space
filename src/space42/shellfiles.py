@@ -279,7 +279,7 @@ def completion_bash() -> str:
         '  elif [ "${COMP_WORDS[1]}" = recipe ]; then\n'
         '    COMPREPLY=( $(compgen -W "new show approve list" -- "$cur") )\n'
         '  elif [ "${COMP_WORDS[1]}" = remote ]; then\n'
-        '    COMPREPLY=( $(compgen -W "set show push pull" -- "$cur") )\n'
+        '    COMPREPLY=( $(compgen -W "set show status push pull" -- "$cur") )\n'
         '  elif [ "${COMP_WORDS[1]}" = vscode ]; then\n'
         '    COMPREPLY=( $(compgen -W "list profiles" -- "$cur") )\n'
         '  elif [ "${COMP_WORDS[1]}" = env ] || [ "${COMP_WORDS[1]}" = path ]; then\n'
@@ -305,7 +305,7 @@ def completion_zsh() -> str:
         "    case $words[2] in\n"
         "      shell) _values 'action' install uninstall status ;;\n"
         "      recipe) _values 'action' new show approve list ;;\n"
-        "      remote) _values 'action' set show push pull ;;\n"
+        "      remote) _values 'action' set show status push pull ;;\n"
         "      vscode) _values 'action' list profiles ;;\n"
         "      env) _values 'action' set unset list ;;\n"
         "      path) _values 'action' add remove list ;;\n"
