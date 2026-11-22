@@ -296,13 +296,62 @@ class UvToolStrategy(Strategy):
         return found
 
 
-def _vscode_index(prefix: Path) -> dict[str, str]:
-    """{extension id: version} from VS Code's own extensions.json."""
+def _vscode_entries(prefix: Path) -> dict[str, dict[str, Any]]:
+    """Read VS Code's extension registry, retaining release-channel metadata."""
     try:
         entries = json.loads((prefix / "extensions.json").read_text())
     except (OSError, ValueError):
         return {}
-    return {e["identifier"]["id"].lower(): e.get("version", "") for e in entries if "identifier" in e}
+    return {
+        entry["identifier"]["id"].lower(): entry
+        for entry in entries
+        if isinstance(entry, dict) and isinstance(entry.get("identifier"), dict)
+        and isinstance(entry["identifier"].get("id"), str)
+    }
+
+
+def _vscode_index(prefix: Path) -> dict[str, str]:
+    """{extension id: version} from VS Code's own extensions.json."""
+    return {name: entry.get("version", "") for name, entry in _vscode_entries(prefix).items()}
+
+
+def _vscode_package(prefix: Path, name: str, entry: dict[str, Any]) -> dict[str, Any] | None:
+    relative = entry.get("relativeLocation")
+    candidates = [prefix / relative] if isinstance(relative, str) else []
+    candidates.extend(prefix.glob(f"{name}-{entry.get('version', '')}*"))
+    for directory in candidates:
+        try:
+            package = json.loads((directory / "package.json").read_text())
+        except (OSError, ValueError):
+            continue
+        extension_id = f"{package.get('publisher', '')}.{package.get('name', '')}".lower()
+        if extension_id == name and package.get("version") == entry.get("version"):
+            return package
+    return None
+
+
+def _vscode_profile_entry(home: Path, profile: str, extension: str) -> dict[str, Any] | None:
+    """Find an extension's record in a named VS Code profile."""
+    user_dir = home / ".config" / "Code" / "User"
+    try:
+        storage = json.loads((user_dir / "globalStorage" / "storage.json").read_text())
+        profiles = storage.get("userDataProfiles", [])
+    except (OSError, ValueError):
+        return None
+    location = next(
+        (item.get("location") for item in profiles if item.get("name") == profile),
+        None,
+    )
+    if not isinstance(location, str):
+        return None
+    try:
+        entries = json.loads((user_dir / "profiles" / location / "extensions.json").read_text())
+    except (OSError, ValueError):
+        return None
+    return next(
+        (entry for entry in entries if entry.get("identifier", {}).get("id", "").lower() == extension),
+        None,
+    )
 
 
 class VscodeExtensionStrategy(Strategy):
@@ -312,6 +361,10 @@ class VscodeExtensionStrategy(Strategy):
 
     def prefix(self, env: RunEnv, spec: ToolSpec) -> Path:
         return Path(render(spec.data.get("prefix", "{tools}/vscode-extensions"), env.context(spec)))
+
+    @staticmethod
+    def _options(spec: ToolSpec, name: str) -> dict[str, Any]:
+        return spec.data.get("package_options", {}).get(name, {})
 
     def install(self, env: RunEnv, spec: ToolSpec) -> Path:
         prefix = self.prefix(env, spec)
@@ -325,18 +378,50 @@ class VscodeExtensionStrategy(Strategy):
         if code is None:
             raise RuntimeError("VS Code CLI (code) not found in PATH")
         for extension in missing:
-            env.run([code, "--extensions-dir", str(prefix), "--install-extension", extension, "--force"])
+            name = _package_name(extension).lower()
+            options = self._options(spec, name)
+            locked = lockfile.get(env.paths, spec.name).get(name)
+            entry = _vscode_entries(prefix).get(name, {})
+            channel_changed = options.get("pre_release", False) and (
+                not entry.get("metadata", {}).get("isPreReleaseVersion", False)
+                or (locked and entry.get("version") != locked)
+            )
+            requested = extension if channel_changed or not locked else f"{extension}@{locked}"
+            command = [code, "--extensions-dir", str(prefix)]
+            if options.get("profile"):
+                command.extend(["--profile", options["profile"]])
+            command.extend(["--install-extension", requested])
+            if options.get("pre_release"):
+                command.append("--pre-release")
+            command.append("--force")
+            env.run(command)
         return prefix
 
     def _missing(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> list[str]:
-        installed = _vscode_index(prefix)
+        entries = _vscode_entries(prefix)
         locked = {k.lower(): v for k, v in lockfile.get(env.paths, spec.name).items()}
         missing = []
         for extension in spec.packages:
             name = _package_name(extension).lower()
+            entry = entries.get(name)
+            options = self._options(spec, name)
             pinned = locked.get(name) if _unpinned(extension) else None
-            if name not in installed or (pinned and installed[name] != pinned):
-                missing.append(f"{extension}@{pinned}" if pinned else extension)
+            package = _vscode_package(prefix, name, entry) if entry else None
+            channel_ok = not options.get("pre_release") or bool(
+                entry and entry.get("metadata", {}).get("isPreReleaseVersion")
+            )
+            profile_ok = True
+            if options.get("profile"):
+                profile_entry = _vscode_profile_entry(
+                    env.paths.home, options["profile"], name
+                )
+                profile_ok = bool(
+                    profile_entry and entry
+                    and profile_entry.get("version") == entry.get("version")
+                )
+            if (not entry or not package or not channel_ok or not profile_ok
+                    or (pinned and entry.get("version") != pinned)):
+                missing.append(extension)
         return missing
 
     def check(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> bool:
