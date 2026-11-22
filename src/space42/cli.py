@@ -12,6 +12,7 @@ from . import __version__, shellfiles
 from .commands.environment import cmd_env, cmd_path
 from .commands.journal import cmd_journal
 from .commands.recipe import cmd_recipe
+from .commands.repo import cmd_log
 from .commands.review import cmd_review, cmd_scan
 from .commands.setup import cmd_disable, cmd_enable, cmd_migrate, cmd_remote, cmd_shell
 from .commands.state import cmd_doctor, cmd_init, cmd_status, cmd_sync
@@ -27,7 +28,7 @@ GROUPS: list[tuple[str, list[str]]] = [
     ("This machine", ["sync", "doctor", "gc", "quota", "relocate"]),
     ("Learn what changed", ["scan", "review", "journal", "recipe"]),
     ("Environment", ["env", "path"]),
-    ("Setup", ["init", "enable", "disable", "shell", "migrate", "remote"]),
+    ("Setup", ["init", "enable", "disable", "shell", "migrate", "remote", "log"]),
 ]
 
 OVERVIEW_EXAMPLES = """\
@@ -108,6 +109,10 @@ examples:
   42space remote set git@github.com:<you>/42space-env.git
   42space remote push
   42space remote pull && 42space sync""",
+    "log": """\
+examples:
+  42space log                 every change to your environment repo (↑ = not pushed yet)
+  42space log -n 5 -p         the last five, with what they changed""",
     "quota": """\
 examples:
   42space quota --top 10""",
@@ -260,6 +265,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--yes", action="store_true", help="apply without asking")
     p.add_argument("--dry-run", action="store_true", help="show the plan only")
 
+    p = command("log")
+    p.add_argument("-n", type=int, default=0, metavar="N", help="only the N newest commits (default: all)")
+    p.add_argument("-p", "--patch", action="store_true", help="also show what each commit changed")
+
     p = command("remote")
     p.add_argument("action", choices=("set", "show", "push", "pull"))
     p.add_argument("url", nargs="?", metavar="URL")
@@ -288,6 +297,7 @@ HANDLERS = {
     "shell": cmd_shell,
     "migrate": cmd_migrate,
     "remote": cmd_remote,
+    "log": cmd_log,
     "enable": cmd_enable,
     "disable": cmd_disable,
 }
