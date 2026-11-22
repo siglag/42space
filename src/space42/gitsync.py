@@ -118,3 +118,15 @@ def uncommitted(paths: Paths) -> list[str]:
     if not is_repo(paths):
         return []
     return [line for line in git(paths, "status", "--porcelain", "--untracked-files=all").stdout.splitlines() if line.strip()]
+
+
+def summary(paths: Paths) -> str | None:
+    """'N commits not pushed, M files not committed', or None when there is nothing to share."""
+    parts = []
+    pending = unpushed(paths) or []
+    if pending:
+        parts.append(f"{len(pending)} commit{'s' if len(pending) != 1 else ''} not pushed")
+    changes = uncommitted(paths)
+    if changes:
+        parts.append(f"{len(changes)} file{'s' if len(changes) != 1 else ''} not committed")
+    return ", ".join(parts) or None
