@@ -279,6 +279,13 @@ class VscodeTest(Sandbox):
         _code, out = self.cli("vscode", "list")
         self.assertIn("✗ no profile Gone", out)
 
+    def test_doctor_and_status_mention_vscode(self) -> None:
+        self.cli("add", "vscode:humao.rest-client", "--profile", "Gone", "--no-sync")
+        _code, out = self.cli("doctor")
+        self.assertIn("profile(s) Gone do not exist", out)
+        _code, out = self.cli("status")
+        self.assertIn("42space vscode", out)
+
     def test_profile_sharing_default_extensions(self) -> None:
         self.make_profile("Shared", "-5e6f", shared=True)
         self.cli("add", "vscode:humao.rest-client", "--profile", "Shared", "--no-sync")

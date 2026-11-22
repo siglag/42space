@@ -73,9 +73,23 @@ def cmd_status(paths: Paths, args) -> int:
     print()
     for step in syncmod.plan(env, specs, order):
         spec = specs[step.name]
-        version = spec.version or ", ".join(spec.packages or [str(v) for v in spec.data.get("versions", [])])
-        print(f"  {step.name:16} {pad(tool_state(paths, step), 12)} {pad(muted(spec.strategy), 12)} {muted(version[:60])}")
+        print(f"  {step.name:16} {pad(tool_state(paths, step), 12)} {pad(muted(spec.strategy), 12)} "
+              f"{muted(_contents(spec))}")
+    if any(spec.strategy == "vscode-ext" for spec in specs.values()):
+        print(muted("\nVS Code channels and profiles: 42space vscode"))
     return 0
+
+
+def _contents(spec: manifest.ToolSpec, width: int = 60) -> str:
+    """Version of a tool, or a short summary of a package set."""
+    if spec.version:
+        return spec.version
+    items = spec.packages or [str(v) for v in spec.data.get("versions", [])]
+    text = ", ".join(items)
+    if len(text) <= width:
+        return text
+    shown = text[: width - 12].rsplit(", ", 1)[0]
+    return f"{shown}, … ({len(items)} total)"
 
 
 def cmd_doctor(paths: Paths, args) -> int:
