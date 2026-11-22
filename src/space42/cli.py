@@ -108,6 +108,7 @@ examples:
 examples:
   42space remote set git@github.com:<you>/42space-env.git
   42space remote status       commits not pushed and files not committed
+  42space remote auto-push on push after every change (auto-commit on|off works the same way)
   42space remote push
   42space remote pull && 42space sync""",
     "log": """\
@@ -271,8 +272,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-p", "--patch", action="store_true", help="also show what each commit changed")
 
     p = command("remote")
-    p.add_argument("action", choices=("set", "show", "status", "push", "pull"))
-    p.add_argument("url", nargs="?", metavar="URL")
+    p.add_argument("action", choices=("set", "show", "status", "push", "pull", "auto-commit", "auto-push"))
+    p.add_argument("value", nargs="?", metavar="URL|on|off", help="git url (set) or on/off (auto-commit, auto-push)")
     return parser
 
 
