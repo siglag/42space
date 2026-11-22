@@ -330,32 +330,88 @@ def _vscode_package(prefix: Path, name: str, entry: dict[str, Any]) -> dict[str,
     return None
 
 
-def _vscode_profile_entry(home: Path, profile: str, extension: str) -> dict[str, Any] | None:
-    """Find an extension's record in a named VS Code profile."""
-    user_dir = home / ".config" / "Code" / "User"
+VSCODE_PRODUCTS = ("Code", "VSCodium", "Code - OSS", "Code - Insiders")
+DEFAULT_PROFILE = "Default"
+
+
+def _vscode_user_dir(home: Path) -> Path | None:
+    """VS Code's per-user settings directory (the first product that has one)."""
+    for product in VSCODE_PRODUCTS:
+        user_dir = home / ".config" / product / "User"
+        if (user_dir / "globalStorage" / "storage.json").is_file():
+            return user_dir
+    return None
+
+
+def vscode_profiles(home: Path) -> dict[str, dict[str, Any]]:
+    """Named VS Code profiles of this account: {name: record from storage.json}."""
+    user_dir = _vscode_user_dir(home)
+    if user_dir is None:
+        return {}
     try:
-        storage = json.loads((user_dir / "globalStorage" / "storage.json").read_text())
-        profiles = storage.get("userDataProfiles", [])
-    except (OSError, ValueError):
-        return None
-    location = next(
-        (item.get("location") for item in profiles if item.get("name") == profile),
-        None,
-    )
-    if not isinstance(location, str):
-        return None
-    try:
-        entries = json.loads((user_dir / "profiles" / location / "extensions.json").read_text())
-    except (OSError, ValueError):
-        return None
-    return next(
-        (entry for entry in entries if entry.get("identifier", {}).get("id", "").lower() == extension),
-        None,
-    )
+        profiles = json.loads((user_dir / "globalStorage" / "storage.json").read_text()).get("userDataProfiles", [])
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return {
+        item["name"]: item
+        for item in profiles if isinstance(item, dict) and isinstance(item.get("name"), str)
+    }
+
+
+def is_default_profile(profile: str | None) -> bool:
+    return not profile or profile.lower() == DEFAULT_PROFILE.lower()
+
+
+def vscode_target_profiles(options: dict[str, Any]) -> list[str | None]:
+    """Profiles an extension is installed into; None stands for the default profile."""
+    profiles = options.get("profiles", [])
+    if isinstance(profiles, str):
+        profiles = [profiles]
+    if options.get("profile"):  # older single-profile form
+        profiles = [options["profile"], *profiles]
+    targets: list[str | None] = []
+    for profile in profiles:
+        target = None if is_default_profile(profile) else profile
+        if target not in targets:
+            targets.append(target)
+    return targets or [None]
+
+
+class MissingProfile(RuntimeError):
+    pass
+
+
+def vscode_profile_entries(home: Path, prefix: Path, profile: str | None) -> dict[str, dict[str, Any]]:
+    """The extension registry a profile uses. Raises MissingProfile if it does not exist."""
+    if is_default_profile(profile):
+        return _vscode_entries(prefix)
+    record = vscode_profiles(home).get(profile)
+    if record is None:
+        known = ", ".join(sorted(vscode_profiles(home))) or "none yet"
+        raise MissingProfile(
+            f"VS Code profile {profile!r} does not exist (known: {known}); "
+            "create it in VS Code (Manage › Profiles), then run `42space sync`"
+        )
+    if (record.get("useDefaultFlags") or {}).get("extensions"):
+        return _vscode_entries(prefix)  # the profile shares the default profile's extensions
+    location = record.get("location")
+    user_dir = _vscode_user_dir(home)
+    if not isinstance(location, str) or user_dir is None:
+        return {}
+    return _vscode_entries(user_dir / "profiles" / location)
+
+
+def vscode_channel(entry: dict[str, Any]) -> bool:
+    """True when VS Code tracks the extension's pre-release channel."""
+    metadata = entry.get("metadata") or {}
+    return bool(metadata.get("preRelease") or metadata.get("isPreReleaseVersion"))
 
 
 class VscodeExtensionStrategy(Strategy):
-    """VS Code extensions installed into goinfre; ~/.vscode/extensions links there."""
+    """VS Code extensions installed into goinfre; ~/.vscode/extensions links there.
+
+    Each extension can target named profiles (``profiles``) and the pre-release
+    channel (``pre_release``) through ``package_options``."""
 
     name = "vscode-ext"
 
@@ -363,74 +419,94 @@ class VscodeExtensionStrategy(Strategy):
         return Path(render(spec.data.get("prefix", "{tools}/vscode-extensions"), env.context(spec)))
 
     @staticmethod
-    def _options(spec: ToolSpec, name: str) -> dict[str, Any]:
-        return spec.data.get("package_options", {}).get(name, {})
+    def options(spec: ToolSpec, name: str) -> dict[str, Any]:
+        return spec.data.get("package_options", {}).get(name.lower(), {})
 
     def install(self, env: RunEnv, spec: ToolSpec) -> Path:
         prefix = self.prefix(env, spec)
         prefix.mkdir(parents=True, exist_ok=True)
-        missing = self._missing(env, spec, prefix)
-        if not missing:
+        locked = {k.lower(): v for k, v in lockfile.get(env.paths, spec.name).items()}
+        work = self._missing(env, spec, prefix)
+        for extension in spec.packages:  # unlocked: install the newest version (first add, upgrade)
+            name = _package_name(extension).lower()
+            if _unpinned(extension) and name not in locked:
+                work += [(extension, target) for target in vscode_target_profiles(self.options(spec, name))
+                         if (extension, target) not in work]
+        if not work:
             return prefix
         if offline_forced():
             raise OfflineError("offline: extensions come from the marketplace")
         code = env.which("code") or env.which("codium")
         if code is None:
-            raise RuntimeError("VS Code CLI (code) not found in PATH")
-        for extension in missing:
+            raise RuntimeError("VS Code CLI (`code`) not found in PATH; open VS Code once or add it to PATH")
+        problems: list[str] = []
+        for extension, profile in work:
             name = _package_name(extension).lower()
-            options = self._options(spec, name)
-            locked = lockfile.get(env.paths, spec.name).get(name)
-            entry = _vscode_entries(prefix).get(name, {})
-            channel_changed = options.get("pre_release", False) and (
-                not entry.get("metadata", {}).get("isPreReleaseVersion", False)
-                or (locked and entry.get("version") != locked)
-            )
-            requested = extension if channel_changed or not locked else f"{extension}@{locked}"
+            options = self.options(spec, name)
+            try:
+                installed = vscode_profile_entries(env.paths.home, prefix, profile).get(name)
+            except MissingProfile as caught:
+                if str(caught) not in problems:
+                    problems.append(str(caught))
+                continue
+            wanted = options.get("pre_release")
+            switching = installed is not None and wanted is not None and vscode_channel(installed) != wanted
+            pinned = locked.get(name) if _unpinned(extension) else None
+            requested = f"{name}@{pinned}" if pinned and not switching else extension
             command = [code, "--extensions-dir", str(prefix)]
-            if options.get("profile"):
-                command.extend(["--profile", options["profile"]])
-            command.extend(["--install-extension", requested])
-            if options.get("pre_release"):
+            if profile:
+                command += ["--profile", profile]
+            command += ["--install-extension", requested]
+            if wanted:
                 command.append("--pre-release")
             command.append("--force")
             env.run(command)
+        if problems:
+            raise MissingProfile("\n    ".join(problems))
         return prefix
 
-    def _missing(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> list[str]:
-        entries = _vscode_entries(prefix)
+    def _missing(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> list[tuple[str, str | None]]:
+        """(extension, profile) pairs whose install is absent, corrupt or on the wrong version/channel."""
         locked = {k.lower(): v for k, v in lockfile.get(env.paths, spec.name).items()}
-        missing = []
+        registries: dict[str | None, dict[str, dict[str, Any]] | None] = {}
+        missing: list[tuple[str, str | None]] = []
         for extension in spec.packages:
             name = _package_name(extension).lower()
-            entry = entries.get(name)
-            options = self._options(spec, name)
+            options = self.options(spec, name)
             pinned = locked.get(name) if _unpinned(extension) else None
-            package = _vscode_package(prefix, name, entry) if entry else None
-            channel_ok = not options.get("pre_release") or bool(
-                entry and entry.get("metadata", {}).get("isPreReleaseVersion")
-            )
-            profile_ok = True
-            if options.get("profile"):
-                profile_entry = _vscode_profile_entry(
-                    env.paths.home, options["profile"], name
+            for profile in vscode_target_profiles(options):
+                if profile not in registries:
+                    try:
+                        registries[profile] = vscode_profile_entries(env.paths.home, prefix, profile)
+                    except MissingProfile:
+                        registries[profile] = None
+                entry = (registries[profile] or {}).get(name)
+                ok = (
+                    entry is not None
+                    and _vscode_package(prefix, name, entry) is not None
+                    and not (pinned and entry.get("version") != pinned)
+                    and options.get("pre_release") in (None, vscode_channel(entry))
                 )
-                profile_ok = bool(
-                    profile_entry and entry
-                    and profile_entry.get("version") == entry.get("version")
-                )
-            if (not entry or not package or not channel_ok or not profile_ok
-                    or (pinned and entry.get("version") != pinned)):
-                missing.append(extension)
+                if not ok:
+                    missing.append((extension, profile))
         return missing
 
     def check(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> bool:
         return prefix.is_dir() and not self._missing(env, spec, prefix)
 
     def resolved(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> dict[str, str]:
-        installed = _vscode_index(prefix)
-        names = {_package_name(p).lower(): _package_name(p) for p in spec.packages}
-        return {names[k]: v for k, v in installed.items() if k in names and v}
+        found: dict[str, str] = {}
+        for extension in spec.packages:
+            name = _package_name(extension)
+            for profile in vscode_target_profiles(self.options(spec, name)):
+                try:
+                    entry = vscode_profile_entries(env.paths.home, prefix, profile).get(name.lower())
+                except MissingProfile:
+                    continue
+                if entry and entry.get("version"):
+                    found[name] = entry["version"]
+                    break
+        return found
 
     def bins(self, env: RunEnv, spec: ToolSpec, prefix: Path) -> dict[str, Path]:
         return {}
