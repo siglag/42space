@@ -113,6 +113,20 @@ class ReviewTest(Sandbox):
         self.assertEqual(manifest.read_spec_data(self.paths, "npm-globals")["packages"], ["left-pad"])
         self.assertEqual(inbox.pending(self.paths), [])
 
+    def test_interactive_review_reasks_and_summarises(self) -> None:
+        from unittest import mock
+
+        inbox.merge(self.paths, [Candidate("install", "x", "unmanaged install x"),
+                                 Candidate("install", "y", "unmanaged install y")])
+        answers = iter(["z", "i", ""])
+        with mock.patch("sys.stdin.isatty", return_value=True), \
+                mock.patch("builtins.input", side_effect=lambda prompt: next(answers)):
+            code, out = self.cli("review")
+        self.assertEqual(code, 0, out)
+        self.assertIn("please answer", out)
+        self.assertIn("review: 1 ignored, 1 skipped", out)
+        self.assertEqual([c.key for c in inbox.pending(self.paths)], ["y"])
+
     def test_review_list_without_terminal(self) -> None:
         inbox.merge(self.paths, [Candidate("install", "x", "unmanaged install x", hint="describe it")])
         _code, out = self.cli("review", "--list")
