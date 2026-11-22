@@ -105,6 +105,39 @@ def run(paths: Paths) -> list[tuple[str, str, str]]:
         elif not Path(receipt.get("path", "/nonexistent")).exists():
             add((FAIL, "tool", f"{name}: receipt exists but files are gone"))
 
+    checks += vscode_checks(paths, specs)
+
     remote = gitsync.remote_url(paths)
     add((OK if remote else WARN, "remote", remote or "no git remote (42space remote set <url>)"))
+    pending = gitsync.summary(paths)
+    if pending:
+        add((WARN, "repo", f"{pending}; other machines do not see them yet (42space remote status)"))
+    return checks
+
+
+def vscode_checks(paths: Paths, specs: dict[str, manifest.ToolSpec]) -> list[tuple[str, str, str]]:
+    """VS Code CLI on PATH and every profile the manifest targets exists."""
+    from . import strategies, vscode
+
+    spec = specs.get(vscode.SPEC_NAME)
+    if spec is None or not spec.packages:
+        return []
+    checks: list[tuple[str, str, str]] = []
+    cli = shutil.which("code") or shutil.which("codium")
+    if cli:
+        checks.append((OK, "vscode", f"{len(spec.packages)} extension(s), CLI {cli}"))
+    else:
+        checks.append((WARN, "vscode", "`code` is not on PATH; extensions cannot be installed until it is"))
+    strategy = strategies.get(spec)
+    wanted = {
+        profile
+        for extension in spec.packages
+        for profile in strategies.vscode_target_profiles(strategy.options(spec, strategies._package_name(extension)))
+        if profile
+    }
+    missing = sorted(wanted - set(strategies.vscode_profiles(paths.home)))
+    if missing:
+        detail = (f"profile(s) {', '.join(missing)} do not exist; create them in VS Code "
+                  "(Manage › Profiles) or see `42space vscode profiles`")
+        checks.append((FAIL, "vscode", detail))
     return checks
