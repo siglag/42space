@@ -28,7 +28,15 @@ def ensure_initialized(paths: Paths) -> None:
 def record_change(paths: Paths, message: str) -> None:
     manifest.write_generation(paths)
     cfg = load_config(paths)
-    if cfg["remote"].get("auto_commit", True) and gitsync.commit(paths, message):
+    if not cfg["remote"].get("auto_commit", True):
+        return
+    try:
+        committed = gitsync.commit(paths, message)
+    except RuntimeError as caught:  # e.g. no git identity: the change itself is already saved
+        print(warning(f"saved, but not committed to {paths.repo}: {caught}"))
+        hint("set `git config --global user.name/user.email`; the next change commits everything", sys.stdout)
+        return
+    if committed:
         print(muted(f"committed: {message}"))
         if cfg["remote"].get("auto_push") and gitsync.remote_url(paths):
             try:
