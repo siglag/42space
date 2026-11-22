@@ -6,7 +6,7 @@ import time
 
 from .. import journal
 from ..paths import Paths
-from ..ui import muted, success
+from ..ui import fail, muted, success
 
 
 def cmd_journal(paths: Paths, args) -> int:
@@ -14,6 +14,8 @@ def cmd_journal(paths: Paths, args) -> int:
         journal.clear(paths)
         print(success("journal cleared"))
         return 0
+    if args.n < 1:
+        return fail("-n must be at least 1")
     journal.ingest(paths)
     entries = journal.entries(paths)[-args.n:]
     if not entries:

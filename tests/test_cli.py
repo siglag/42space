@@ -54,6 +54,11 @@ class CliTest(Sandbox):
         self.assertEqual(code, 1)
         self.assertIn("PAGER is not a managed variable (managed: EDITOR)", out)
 
+    def test_journal_rejects_non_positive_counts(self) -> None:
+        code, out = self.cli("journal", "-n", "0")
+        self.assertEqual(code, 1)
+        self.assertIn("-n must be at least 1", out)
+
     def test_package_add_and_remove(self) -> None:
         self.cli("add", "npm:typescript", "--no-sync")
         self.cli("add", "npm:eslint", "--no-sync")
