@@ -11,6 +11,7 @@ from ..fsutil import OfflineError, download, fetch_text, human_bytes, remove_pat
 from ..paths import Paths
 from ..ui import fail, muted, success, warning
 from .common import ensure_initialized, record_change, run_sync
+from .repos import add_repo, remove_repo
 
 
 def _pin_checksum(paths: Paths, data: dict, facts: dict) -> str:
@@ -102,8 +103,12 @@ def cmd_add(paths: Paths, args) -> int:
         return fail("--pre-release, --stable and --profile only apply to vscode:<publisher.extension>")
     if args.pre_release and args.stable:
         return fail("choose one release channel: --pre-release or --stable")
+    if args.secret and not target.startswith("repo:"):
+        return fail("--secret only applies to repo:<path>")
     try:
-        if target.startswith("npm:"):
+        if target.startswith("repo:"):
+            name, message = add_repo(paths, target[5:], args.secret or [])
+        elif target.startswith("npm:"):
             requires = ["node"] if manifest.read_spec_data(paths, "node") else []
             name = _add_package(paths, "npm-globals", "npm-global", target[4:], requires)
             message = f"42space: add npm package {target[4:]}"
@@ -185,6 +190,15 @@ def _remove_from_profiles(paths: Paths, data: dict, package: str, profiles: list
 def cmd_remove(paths: Paths, args) -> int:
     if args.profile and not args.tool.startswith("vscode:"):
         return fail("--profile only applies to vscode:<publisher.extension>")
+    if args.secret and not args.tool.startswith("repo:"):
+        return fail("--secret only applies to repo:<name>")
+    if args.tool.startswith("repo:"):
+        try:
+            message = remove_repo(paths, args.tool[5:], args.secret or [])
+        except manifest.ManifestError as caught:
+            return fail(str(caught))
+        record_change(paths, message)
+        return run_sync(paths, quiet=True) if paths.goinfre_available() else 0
     if args.tool.startswith(("npm:", "uv:", "vscode:")):
         kind, package = args.tool.split(":", 1)
         name = {"npm": "npm-globals", "uv": "uv-tools", "vscode": vscode.SPEC_NAME}[kind]

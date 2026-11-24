@@ -66,6 +66,11 @@ class Paths:
         return self.home / ".local" / "state" / APP
 
     @property
+    def secrets(self) -> Path:
+        """Secret files of synced repos: in HOME (follows you), never in the env repo."""
+        return self.state_dir / "secrets"
+
+    @property
     def backups(self) -> Path:
         return self.state_dir / "backups"
 
