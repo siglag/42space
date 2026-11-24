@@ -75,6 +75,8 @@ def installs(paths: Paths, specs: dict[str, ToolSpec]) -> list[Candidate]:
     for entry in sorted(paths.goinfre_user.iterdir()):
         if entry == paths.root or entry.name.startswith(".") or entry.is_symlink() or not entry.is_dir():
             continue
+        if (entry / ".git").exists():
+            continue  # a project, not an install: the repos scanner reports it
         interpreters = sorted({m.group(1) for d in entry.iterdir() if (m := CPYTHON.match(d.name))})
         if interpreters:
             for version in interpreters:
