@@ -98,6 +98,37 @@ profiles = ["Python"]
 - `42space scan` offers to adopt extensions still stored in HOME without
   re-downloading them, and keeps the channel you chose in VS Code.
 
+## Projects in goinfre
+
+Repos you work on in goinfre disappear when you change machines. 42space
+remembers only two things about each one: its git remote and its secret files.
+On another machine it clones the repo again, if it isn't there already, and puts
+the secrets back.
+
+```bash
+42space add repo:/goinfre/$USER/myproject            # remote + .env, *.pem, ... found by name
+42space add repo:/goinfre/$USER/myproject --secret config/local.json
+42space repos                                        # is each repo cloned and are its secrets linked?
+42space remove repo:myproject --secret .env          # stop syncing one file (a real copy stays)
+42space remove repo:myproject                        # stop syncing the repo (the clone stays)
+```
+
+- **Secrets never go to git.** They move to
+  `~/.local/state/42space/secrets/<repo>/` (mode 600). HOME follows you to
+  every 42 machine, and that folder is outside the env repo. The file in the
+  project becomes a symlink to it, so every machine edits the same copy. Only
+  git-ignored files are synced this way; committed files already travel with
+  the repo.
+- **Only pushed work travels.** Other machines clone from the remote, so push
+  before you leave. `add` warns about unpushed commits.
+- **Nothing is overwritten.** If a project path is taken by something else, or
+  a machine has a different copy of a secret, 42space reports it, keeps the
+  newer copy and saves the other next to it.
+- `42space scan` finds repos in goinfre and offers them in `42space review`,
+  along with new secret files in repos that are already synced.
+- Tools that refuse symlinks (for example a Docker `COPY .env`) need
+  `42space remove repo:<name> --secret .env`, which leaves a plain copy behind.
+
 ## Versions, upgrades and rollback
 
 npm globals, uv tools and VS Code extensions resolve to exact versions in
