@@ -15,7 +15,9 @@ from .fsutil import atomic_write, sha256_text
 from .paths import Paths
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
-STRATEGIES = {"archive", "binary", "npm-global", "uv-tool", "uv-python", "env", "link", "script", "vscode-ext"}
+STRATEGIES = {
+    "archive", "binary", "npm-global", "uv-tool", "uv-python", "env", "link", "script", "vscode-ext", "git-repos",
+}
 SCRIPT_PATH = re.compile(r"^scripts/[A-Za-z0-9._-]+\.sh$")
 PACKAGE_STRATEGIES = {"npm-global", "uv-tool", "vscode-ext"}
 VSCODE_OPTIONS = {"pre_release", "profile", "profiles"}
@@ -129,6 +131,8 @@ def validate(data: dict[str, Any], origin: str = "") -> list[str]:
                 profiles = option.get("profiles", [])
                 if not isinstance(profiles, list) or not all(_profile_name(item) for item in profiles):
                     errors.append(f"{where}{extension!r}.profiles must be a list of profile names")
+    if strategy == "git-repos":
+        errors += _validate_repos(data.get("repos", {}), where)
     if strategy == "uv-python" and not (data.get("versions") or data.get("version")):
         errors.append(f"{where}uv-python needs 'versions'")
     if strategy == "script":
@@ -153,6 +157,29 @@ def validate(data: dict[str, Any], origin: str = "") -> list[str]:
         if FORBIDDEN.search(text):
             errors.append(f"{where}privilege escalation is not allowed: {text!r}")
             break
+    return errors
+
+
+def _validate_repos(repos: Any, where: str) -> list[str]:
+    if not isinstance(repos, dict):
+        return [f"{where}'repos' must be a table"]
+    errors: list[str] = []
+    for name, entry in repos.items():
+        if not isinstance(entry, dict):
+            errors.append(f"{where}repos.{name} must be a table")
+            continue
+        for key in ("remote", "path"):
+            if not isinstance(entry.get(key), str) or not entry[key].strip():
+                errors.append(f"{where}repos.{name}.{key} is required")
+        secrets = entry.get("secrets", [])
+        if not isinstance(secrets, list) or not all(
+            isinstance(s, str) and s and not s.startswith("/") and ".." not in s.split("/") and s.split("/")[0] != ".git"
+            for s in secrets
+        ):
+            errors.append(f"{where}repos.{name}.secrets must be paths inside the repo")
+        unknown = set(entry) - {"remote", "path", "secrets"}
+        if unknown:
+            errors.append(f"{where}repos.{name}: unknown keys {', '.join(sorted(unknown))}")
     return errors
 
 
