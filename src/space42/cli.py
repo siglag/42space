@@ -13,6 +13,7 @@ from .commands.environment import cmd_env, cmd_path
 from .commands.journal import cmd_journal
 from .commands.recipe import cmd_recipe
 from .commands.repo import cmd_log
+from .commands.repos import cmd_repos
 from .commands.review import cmd_review, cmd_scan
 from .commands.setup import cmd_disable, cmd_enable, cmd_migrate, cmd_remote, cmd_shell
 from .commands.state import cmd_doctor, cmd_init, cmd_status, cmd_sync
@@ -24,7 +25,7 @@ from .paths import Paths
 from .ui import fail, hint, muted
 
 GROUPS: list[tuple[str, list[str]]] = [
-    ("Tools", ["add", "remove", "upgrade", "rollback", "status", "vscode"]),
+    ("Tools", ["add", "remove", "upgrade", "rollback", "status", "vscode", "repos"]),
     ("This machine", ["sync", "doctor", "gc", "quota", "relocate"]),
     ("Learn what changed", ["scan", "review", "journal", "recipe"]),
     ("Environment", ["env", "path"]),
@@ -48,6 +49,7 @@ kinds of tools:
   uv:<package>          Python CLI tool installed with uv
   python@X.Y            Python interpreter installed with uv
   vscode:<publisher.id> VS Code extension, kept in goinfre
+  repo:<path>           git repo in goinfre: its remote and secret files (cloned again elsewhere)
 
 examples:
   42space add node@22.11.0
@@ -57,13 +59,17 @@ examples:
   42space add vscode:esbenp.prettier-vscode
   42space add vscode:ms-python.python --pre-release           follow the pre-release channel
   42space add vscode:ms-python.python --stable                back to stable releases
-  42space add vscode:ms-python.python --profile Python --profile Default""",
+  42space add vscode:ms-python.python --profile Python --profile Default
+  42space add repo:/goinfre/$USER/myproject                   + its .env and other secrets
+  42space add repo:/goinfre/$USER/myproject --secret config/local.json""",
     "remove": """\
 examples:
   42space remove go
   42space remove npm:typescript
   42space remove vscode:ms-python.python
-  42space remove vscode:ms-python.python --profile Web    keep it in its other profiles""",
+  42space remove vscode:ms-python.python --profile Web    keep it in its other profiles
+  42space remove repo:myproject                           stop syncing (the clone stays)
+  42space remove repo:myproject --secret .env             stop syncing one secret file""",
     "upgrade": """\
 examples:
   42space upgrade                     every catalog tool and package set
@@ -203,6 +209,9 @@ def build_parser() -> argparse.ArgumentParser:
     code.add_argument("--stable", action="store_true", help="switch the extension back to stable releases")
     code.add_argument("--profile", action="append", metavar="NAME",
                       help="install into this VS Code profile (repeatable; 'Default' is the default profile)")
+    repo = p.add_argument_group("git repos (repo:<path>)")
+    repo.add_argument("--secret", action="append", metavar="PATH",
+                      help="also sync this git-ignored file (repeatable; .env, *.pem, ... are found by themselves)")
 
     p = command("scan")
     p.add_argument("--background", action="store_true", help=argparse.SUPPRESS)
@@ -241,12 +250,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("tool", metavar="TOOL")
 
     p = command("remove")
-    p.add_argument("tool", metavar="TOOL", help="a tool name, npm:<pkg>, uv:<pkg> or vscode:<publisher.name>")
+    p.add_argument("tool", metavar="TOOL", help="a tool name, npm:<pkg>, uv:<pkg>, vscode:<publisher.name> or repo:<name>")
     p.add_argument("--profile", action="append", metavar="NAME",
                    help="VS Code: only take the extension out of this profile (repeatable)")
+    p.add_argument("--secret", action="append", metavar="PATH",
+                   help="repo: only stop syncing this secret file (repeatable)")
 
     p = command("gc")
     p.add_argument("--dry-run", action="store_true", help="only show what would be deleted")
+
+    command("repos")
 
     p = command("vscode")
     p.add_argument("action", nargs="?", choices=("list", "profiles"), default="list")
@@ -294,6 +307,7 @@ HANDLERS = {
     "recipe": cmd_recipe,
     "gc": cmd_gc,
     "vscode": cmd_vscode,
+    "repos": cmd_repos,
     "env": cmd_env,
     "path": cmd_path,
     "shell": cmd_shell,

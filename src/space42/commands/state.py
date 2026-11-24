@@ -87,7 +87,7 @@ def _contents(spec: manifest.ToolSpec, width: int = 60) -> str:
     """Version of a tool, or a short summary of a package set."""
     if spec.version:
         return spec.version
-    items = spec.packages or [str(v) for v in spec.data.get("versions", [])]
+    items = spec.packages or [str(v) for v in spec.data.get("versions", [])] or sorted(spec.data.get("repos", {}))
     text = ", ".join(items)
     if len(text) <= width:
         return text
