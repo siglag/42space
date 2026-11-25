@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#0b0d10"/>
+  <rect x="100" y="215" width="200" height="200" rx="46" fill="#0d9488"/>
+  <text x="200" y="345" font-family="Inter, Arial, sans-serif" font-size="96" font-weight="800" fill="#fff" text-anchor="middle">42</text>
+  <text x="350" y="300" font-family="Inter, Arial, sans-serif" font-size="88" font-weight="800" fill="#fff">42space</text>
+  <text x="350" y="380" font-family="Inter, Arial, sans-serif" font-size="40" fill="#9ca3af">Your development environment, on every 42 machine.</text>
+</svg>
