@@ -41,6 +41,9 @@ class Sandbox(unittest.TestCase):
             "SPACE42_ALLOW_HTTP": "1",
             "SPACE42_OFFLINE": "",
             "NO_COLOR": "1",
+            # ignore the developer's git config so tests behave as on a fresh account (and in CI)
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_NOSYSTEM": "1",
         }
         self._saved = {key: os.environ.get(key) for key in self._env}
         os.environ.update(self._env)

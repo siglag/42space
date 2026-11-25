@@ -46,6 +46,22 @@ def ensure_repo(paths: Paths) -> bool:
     return True
 
 
+# Used only when git has no identity configured, so commits still work on a fresh account
+# and git never guesses an address from the machine's hostname.
+FALLBACK_IDENTITY = ("42space", "42space@localhost")
+
+
+def _identity_args(paths: Paths) -> list[str]:
+    name = git(paths, "config", "user.name", check=False).stdout.strip()
+    email = git(paths, "config", "user.email", check=False).stdout.strip()
+    args = []
+    if not name:
+        args += ["-c", f"user.name={FALLBACK_IDENTITY[0]}"]
+    if not email:
+        args += ["-c", f"user.email={FALLBACK_IDENTITY[1]}"]
+    return args
+
+
 def commit(paths: Paths, message: str) -> bool:
     """Commit everything in the repo if anything changed. Returns True if committed."""
     if not is_repo(paths):
@@ -53,7 +69,7 @@ def commit(paths: Paths, message: str) -> bool:
     git(paths, "add", "-A")
     if git(paths, "diff", "--cached", "--quiet", check=False).returncode == 0:
         return False
-    git(paths, "commit", "-q", "-m", message)
+    git(paths, *_identity_args(paths), "commit", "-q", "-m", message)
     return True
 
 
