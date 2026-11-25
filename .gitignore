@@ -27,3 +27,6 @@ htmlcov/
 # OS files
 .DS_Store
 Thumbs.db
+
+# uv (42space has no dependencies to lock)
+uv.lock
