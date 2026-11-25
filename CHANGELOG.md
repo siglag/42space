@@ -44,6 +44,10 @@ version may change behaviour; such changes are called out below.
 - The lock commit made by `sync` is pushed when auto-push is on.
 - Unexpected errors are reported in one line (`SPACE42_DEBUG=1` for the traceback).
 - Coloured columns in `status` and `vscode` line up.
+- Changes are committed even when git has no `user.name` or `user.email`
+  (as `42space <42space@localhost>`), instead of failing on a fresh account.
+- Typo suggestions work on Python 3.12, whose error messages list choices
+  without quotes.
 
 ## [0.5.0] - 2026-11-18
 
