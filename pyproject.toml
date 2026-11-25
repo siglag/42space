@@ -1,19 +1,29 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "42space"
-version = "0.6.0"
+dynamic = ["version"]
 description = "Portable development environment for 42 School machines."
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "MIT" }
-authors = [{ name = "AboMeezO" }]
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Dead Signal" }]
 dependencies = []
 
 [project.scripts]
 42space = "space42.cli:main"
+
+[project.urls]
+Documentation = "https://42space.vercel.app"
+Source = "https://github.com/siglag/42space"
+Issues = "https://github.com/siglag/42space/issues"
+Changelog = "https://github.com/siglag/42space/blob/main/CHANGELOG.md"
+
+[tool.setuptools.dynamic]
+version = { attr = "space42.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]

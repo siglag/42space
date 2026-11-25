@@ -1,0 +1,33 @@
+name: Bug report
+description: Something doesn't work as documented
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you ran, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: >
+        The failing command run with `SPACE42_DEBUG=1`, plus `42space doctor`.
+        Remove tokens, private repo URLs and anything else private first.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `42space --version`
+      placeholder: 42space 0.6.0
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: Distribution, architecture and `python3 --version`
+      placeholder: Fedora 45, x86_64, Python 3.13.9

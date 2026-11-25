@@ -134,7 +134,9 @@ class Parser(argparse.ArgumentParser):
         match = re.search(r"invalid choice: '([^']*)'", message)
         if match:
             wrong = match.group(1)
-            choices = re.findall(r"'([^']*)'", message.split("choose from", 1)[-1])
+            # Python versions differ: "choose from 'add', 'status'" or "choose from add, status"
+            listed = message.split("choose from", 1)[-1].strip().removesuffix(")")
+            choices = [choice.strip().strip("'\"") for choice in listed.split(",") if choice.strip()]
             kind = "command" if "<command>" in message else "choice"
             message = f"unknown {kind} {wrong!r}"
             close = difflib.get_close_matches(wrong, choices, n=1)
