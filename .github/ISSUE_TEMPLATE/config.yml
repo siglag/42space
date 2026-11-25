@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://42space.vercel.app
+    about: Guides and a full command reference.
+  - name: Report a security problem
+    url: https://github.com/siglag/42space/security/advisories/new
+    about: Please report vulnerabilities privately, not as an issue.
