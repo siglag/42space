@@ -2,6 +2,8 @@
 
 Portable development environment for 42 School machines.
 
+**Documentation: [42space.vercel.app](https://42space.vercel.app)** (source in [`website/`](website/)).
+
 Your persistent HOME (~4 GB) keeps a small, git-tracked description of your
 tools. Each machine's `/goinfre/$USER` holds the actual installs. Log into any
 machine and 42space restores everything there, in the background, without
