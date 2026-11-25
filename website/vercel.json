@@ -1,0 +1,6 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "redirects": [
+    { "source": "/github", "destination": "https://github.com/siglag/42space", "permanent": true }
+  ]
+}
