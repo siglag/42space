@@ -1,0 +1,105 @@
+# Changelog
+
+All notable changes to 42space are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Until 1.0, a minor
+version may change behaviour; such changes are called out below.
+
+## [Unreleased]
+
+## [0.6.0] - 2026-11-25
+
+### Added
+
+- Sync projects in goinfre: `42space add repo:<path>` remembers a repo's
+  remote and its git-ignored secret files. Other machines clone it again and
+  link the secrets, which are kept in HOME with mode 600 and never in git.
+- `42space repos` shows whether each synced repo is cloned and its secrets
+  linked; `42space remove repo:<name> [--secret PATH]` stops syncing.
+- Scans find unsynced repos in goinfre and new secret files in synced ones.
+- VS Code profiles: `--profile NAME` (repeatable) on `add` and `remove`, and
+  `42space vscode profiles`.
+- VS Code release channels: `--pre-release` and `--stable`, kept when
+  adopting extensions.
+- `42space vscode` lists extensions with version, channel, profiles and state.
+- `42space log` shows the environment repo's history and marks unpushed commits.
+- `42space remote status`, `remote auto-commit on|off` and `remote auto-push on|off`.
+- `status` and `doctor` warn about unpushed commits and uncommitted files;
+  `doctor` checks the VS Code CLI and the profiles the manifest uses.
+- Help grouped by task with examples, and suggestions for mistyped commands.
+- `review` summarises your decisions and asks again on unknown answers.
+- Documentation site at [42space.vercel.app](https://42space.vercel.app).
+
+### Fixed
+
+- VS Code extensions updated by VS Code past the lock are no longer reported
+  as broken; the lock follows them.
+- Profile installs are checked in the profile's own registry, which stops a
+  reinstall loop.
+- `upgrade` moves VS Code extensions to their newest versions.
+- Accepting a finding in `review` passes every `add` option.
+- `remove` only removes manifests inside `tools.d`.
+- A failed commit to the environment repo no longer stops `sync` from
+  building PATH.
+- The lock commit made by `sync` is pushed when auto-push is on.
+- Unexpected errors are reported in one line (`SPACE42_DEBUG=1` for the traceback).
+- Coloured columns in `status` and `vscode` line up.
+
+## [0.5.0] - 2026-11-18
+
+### Added
+
+- Lazily loaded shell functions (`expose.lazy`), for tools such as nvm.
+- `recipe approve` commits the reviewed script.
+- uv tools and Pythons depend on the managed uv.
+
+### Fixed
+
+- pnpm 10+ uses the goinfre store.
+- A kept install is exposed with the recipe that produced it.
+
+## [0.4.0] - 2026-11-18
+
+### Added
+
+- Lock file: npm globals, uv tools and VS Code extensions resolve to exact
+  versions in `42space.lock`.
+- `42space upgrade` and `42space rollback`; `gc` keeps the previous version.
+- VS Code extensions as a locked package set, adopted from HOME into goinfre
+  without re-downloading.
+
+### Fixed
+
+- The previous install stays on PATH when a new one can't be installed.
+- Each script recipe revision installs into its own directory.
+
+## [0.3.0] - 2026-11-18
+
+### Added
+
+- Command journal: a shell hook records install-like commands, with secrets redacted.
+- Script recipes, run only after their exact content is approved.
+- `scan` and `review`: find untracked packages, hand-made installs, hard-coded
+  goinfre paths and new rc exports, and turn them into recipes.
+- `quota` and `relocate` for HOME usage.
+
+## [0.2.0] - 2026-11-18
+
+### Changed
+
+- Rewritten as a declarative environment manager: tools described in
+  `tools.d/*.toml`, installed into goinfre by `sync`, with checksummed
+  transactional installs, a git-versioned environment repo, zero-fork shell
+  startup and migration from 0.1.
+
+## [0.1.0] - 2026-09-10
+
+- First version: npm and pnpm relocation to goinfre and shell PATH setup.
+
+[Unreleased]: https://github.com/siglag/42space/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/siglag/42space/releases/tag/v0.6.0
+[0.5.0]: https://github.com/siglag/42space/commits/29bcb6f
+[0.4.0]: https://github.com/siglag/42space/commits/9e20550
+[0.3.0]: https://github.com/siglag/42space/commits/d29fa32
+[0.2.0]: https://github.com/siglag/42space/commits/f9ab022
+[0.1.0]: https://github.com/siglag/42space/commits/a151934
