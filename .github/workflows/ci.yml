@@ -13,9 +13,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint:
-    name: Lint
+  cli-lint:
+    name: CLI · lint
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/cli
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -24,13 +27,16 @@ jobs:
       - run: pip install ruff==0.17.1
       - run: ruff check src tests scripts
 
-  test:
-    name: Test (Python ${{ matrix.python }})
+  cli-test:
+    name: CLI · test (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         python: ["3.11", "3.12", "3.13", "3.14"]
+    defaults:
+      run:
+        working-directory: apps/cli
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -44,25 +50,26 @@ jobs:
         run: |
           python scripts/build.py
           python dist/42space.pyz --version
+      - name: Install from the repository root
+        env:
+          HOME: ${{ runner.temp }}/home
+        run: |
+          mkdir -p "$HOME"
+          sh ../../install.sh
+          "$HOME/.local/bin/42space" --version
 
-  website:
-    name: Website
+  docs:
+    name: Docs · types and build
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: website
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0 # last-updated dates come from git history
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 12.21.0
+      - uses: pnpm/action-setup@v4 # version from packageManager in package.json
       - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: pnpm
-          cache-dependency-path: website/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - run: pnpm check-types
-      - run: pnpm build
+      - run: pnpm --filter @42space/docs check-types
+      - run: pnpm --filter @42space/docs build

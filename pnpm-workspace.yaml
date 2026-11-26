@@ -1,0 +1,6 @@
+packages:
+  - apps/*
+
+# Dependency install scripts must be allowed or denied explicitly (pnpm fails CI otherwise).
+allowBuilds:
+  core-js: false # only prints a funding message

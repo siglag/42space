@@ -67,6 +67,9 @@ background. `42space --help` lists every command, and the
 
 ## Contributing
 
+This is a pnpm monorepo: the app is in [`apps/cli`](apps/cli) (Python,
+standard library only) and the documentation site in [`apps/docs`](apps/docs).
+
 Bug reports, ideas and pull requests are welcome. See
 [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup and conventions,
 and [SECURITY.md](SECURITY.md) to report a vulnerability privately.

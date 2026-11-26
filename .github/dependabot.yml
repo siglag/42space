@@ -7,14 +7,14 @@ updates:
     commit-message:
       prefix: ci
   - package-ecosystem: npm
-    directory: /website
+    directory: /
     schedule:
       interval: monthly
     commit-message:
-      prefix: build(website)
+      prefix: build(docs)
     groups:
       docusaurus:
         patterns: ["@docusaurus/*"]
-      website:
+      docs:
         patterns: ["*"]
         exclude-patterns: ["@docusaurus/*"]
