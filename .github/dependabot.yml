@@ -12,6 +12,11 @@ updates:
       interval: monthly
     commit-message:
       prefix: build(docs)
+    ignore:
+      # Docusaurus's shared tsconfig still sets baseUrl, deprecated in TypeScript 6 and removed in 7;
+      # move to a new major once @docusaurus/tsconfig supports it.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
     groups:
       docusaurus:
         patterns: ["@docusaurus/*"]

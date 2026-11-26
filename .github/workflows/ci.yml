@@ -20,8 +20,8 @@ jobs:
       run:
         working-directory: apps/cli
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
       - run: pip install ruff==0.17.1
@@ -38,8 +38,8 @@ jobs:
       run:
         working-directory: apps/cli
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
       - name: Install zsh for the shell tests
@@ -62,11 +62,11 @@ jobs:
     name: Docs · types and build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # last-updated dates come from git history
-      - uses: pnpm/action-setup@v4 # version from packageManager in package.json
-      - uses: actions/setup-node@v5
+      - uses: pnpm/action-setup@v6 # version from packageManager in package.json
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
