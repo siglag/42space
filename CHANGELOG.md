@@ -7,6 +7,14 @@ version may change behaviour; such changes are called out below.
 
 ## [Unreleased]
 
+### Changed
+
+- The repository is a pnpm monorepo: the app lives in `apps/cli` and the
+  documentation site in `apps/docs`. `./install.sh` at the root still installs.
+- The `space42` package is organised in layers (`cli`, `maintenance`,
+  `discovery`, `engine`, `integrations`, `core`, `lib`) that only depend
+  downwards, enforced by a test. Commands and behaviour are unchanged.
+
 ## [0.6.0] - 2026-11-25
 
 ### Added

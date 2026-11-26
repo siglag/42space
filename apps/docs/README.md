@@ -1,29 +1,32 @@
-# 42space website
+# 42space docs
 
-The documentation site, built with [Docusaurus](https://docusaurus.io/).
+The documentation site, built with [Docusaurus](https://docusaurus.io/) and
+deployed to [42space.vercel.app](https://42space.vercel.app). It is part of the
+repository's pnpm workspace, so run pnpm from the repository root:
 
 ```bash
-cd website
 pnpm install
-pnpm dev            # http://localhost:3000, reloads on save
-pnpm build          # static site in build/ (fails on broken links)
-pnpm check-types
+pnpm dev                                   # http://localhost:3000, reloads on save
+pnpm --filter @42space/docs build          # static site in apps/docs/build (fails on broken links)
+pnpm --filter @42space/docs check-types
 ```
 
 Docs live in `docs/guide/` and `docs/reference/`; each folder is one sidebar,
 ordered by `sidebar_position`. The landing page is `src/pages/index.tsx`.
 
-> **On a 42 machine:** `node_modules` is about 1 GB and would fill your HOME
-> quota. Keep it in goinfre:
-> `mkdir -p /goinfre/$USER/42space-website && ln -s /goinfre/$USER/42space-website/node_modules node_modules`
-> before `pnpm install`.
+> **On a 42 machine:** `node_modules` would take about 1 GB of your HOME quota.
+> `export pnpm_config_enable_global_virtual_store=true` before `pnpm install`
+> keeps the packages in pnpm's store in goinfre and leaves only links here.
 
 ## Deploying on Vercel
 
-1. Import the repository in Vercel.
-2. Set **Root Directory** to `website`. Vercel detects Docusaurus and pnpm;
-   the build command is `pnpm build` and the output directory `build`.
-3. Every push to `main` deploys production; pull requests get preview URLs.
+| Setting | Value |
+|---|---|
+| Root Directory | `apps/docs` |
+| Framework Preset | Docusaurus (v2+) |
+| Install / Build / Output | defaults (Vercel installs from the workspace root with pnpm) |
+| Environment variable | `ENABLE_EXPERIMENTAL_COREPACK=1`, so Vercel uses the pnpm version pinned in the root `package.json` |
 
+Every push to `main` deploys production; pull requests get preview URLs.
 `vercel.json` holds redirects (`/github`). Vercel Analytics is enabled through
 `@docusaurus/plugin-vercel-analytics` and only reports on Vercel.
