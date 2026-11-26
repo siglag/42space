@@ -30,3 +30,6 @@ Thumbs.db
 
 # uv (42space has no dependencies to lock)
 uv.lock
+
+# Node (pnpm workspace)
+node_modules
