@@ -7,8 +7,10 @@ import time
 
 from helpers import Sandbox
 
-from space42 import approvals, cli, journal, manifest
-from space42 import sync as syncmod
+from space42 import cli
+from space42.core import approvals, manifest
+from space42.engine import sync as syncmod
+from space42.integrations.shell import journal
 
 WORKING_SCRIPT = """\
 #!/bin/sh

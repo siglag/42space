@@ -7,7 +7,10 @@ import tomllib
 
 from helpers import Sandbox
 
-from space42 import cli, gitsync, manifest
+from space42 import cli
+from space42.cli import parser
+from space42.core import manifest
+from space42.integrations import git
 
 
 class CliTest(Sandbox):
@@ -28,7 +31,7 @@ class CliTest(Sandbox):
         self.assertIn("pinned on first use", out)
 
     def test_add_commits_to_env_repo(self) -> None:
-        if not gitsync.available():
+        if not git.available():
             self.skipTest("git missing")
         url, _ = self.make_tool_archive("hello", "1.0.0")
         self.cli("add", "hello@1.0.0", "--url", url.replace("{version}", "1.0.0"), "--no-sync")
@@ -41,14 +44,14 @@ class CliTest(Sandbox):
         def broken(*args, **kwargs):
             raise RuntimeError("git commit failed: Please tell me who you are")
 
-        with mock.patch.object(gitsync, "commit", broken):
+        with mock.patch.object(git, "commit", broken):
             code, out = self.cli("env", "set", "EDITOR=nvim")
         self.assertEqual(code, 0, out)
         self.assertIn("saved, but not committed", out)
         self.assertIn("export EDITOR='nvim'", self.paths.env_sh.read_text())
 
     def test_log_lists_env_repo_commits(self) -> None:
-        if not gitsync.available():
+        if not git.available():
             self.skipTest("git missing")
         self.cli("env", "set", "EDITOR=nvim")
         self.cli("env", "set", "PAGER=less")
@@ -59,7 +62,7 @@ class CliTest(Sandbox):
         self.assertIn("PAGER", out.split("env set PAGER", 1)[1])
 
     def test_remote_status_lists_unpushed_and_uncommitted(self) -> None:
-        if not gitsync.available():
+        if not git.available():
             self.skipTest("git missing")
         bare = self.home / "remote.git"
         subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(bare)], check=True)
@@ -85,7 +88,7 @@ class CliTest(Sandbox):
         self.assertIn("everything is committed and pushed", out)
 
     def test_toggle_auto_commit_and_push(self) -> None:
-        if not gitsync.available():
+        if not git.available():
             self.skipTest("git missing")
         self.cli("init")
         code, out = self.cli("remote", "auto-push", "on")
@@ -177,7 +180,7 @@ class CliTest(Sandbox):
 
     def test_help_groups_every_command(self) -> None:
         text = cli.build_parser().format_help()
-        grouped = {name for _title, names in cli.GROUPS for name in names}
+        grouped = {name for _title, names in parser.GROUPS for name in names}
         self.assertEqual(grouped, set(cli.HANDLERS))
         self.assertIn("examples:", text)
 
