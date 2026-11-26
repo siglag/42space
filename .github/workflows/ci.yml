@@ -51,7 +51,12 @@ jobs:
           python scripts/build.py
           python dist/42space.pyz --version
       - name: Install from the repository root
-        run: HOME="$RUNNER_TEMP/home" sh ../../install.sh && "$RUNNER_TEMP/home/.local/bin/42space" --version
+        env:
+          HOME: ${{ runner.temp }}/home
+        run: |
+          mkdir -p "$HOME"
+          sh ../../install.sh
+          "$HOME/.local/bin/42space" --version
 
   docs:
     name: Docs · types and build
