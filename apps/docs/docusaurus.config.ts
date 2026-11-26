@@ -1,9 +1,16 @@
 import type * as Preset from '@docusaurus/preset-classic';
 import type { Config } from '@docusaurus/types';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { themes as prismThemes } from 'prism-react-renderer';
 
 const repo = 'https://github.com/siglag/42space';
 const uppercase = new Set(['cli', 'vscode', 'toml', 'env']);
+
+// On a 42 machine, webpack's build cache (~400 MB) would count against the HOME quota:
+// keep it in goinfre instead. Elsewhere it stays in node_modules/.cache as usual.
+const goinfre = process.env.SPACE42_GOINFRE ?? (process.env.USER ? `/goinfre/${process.env.USER}` : '');
+const webpackCache = goinfre && existsSync(goinfre) ? join(goinfre, '.cache', '42space-docs') : undefined;
 
 const config: Config = {
   title: '42space',
@@ -52,11 +59,19 @@ const config: Config = {
   ],
   plugins: [
     ['vercel-analytics', {}],
+    function buildCache() {
+      return {
+        name: 'build-cache',
+        configureWebpack() {
+          return webpackCache ? { cache: { type: 'filesystem', cacheDirectory: webpackCache } } : {};
+        },
+      };
+    },
     function tailwind() {
       return {
         name: 'tailwind',
         configurePostCss(options) {
-          options.plugins.push(require('postcss-import'), require('tailwindcss'), require('autoprefixer'));
+          options.plugins.push(require('@tailwindcss/postcss'));
           return options;
         },
       };
