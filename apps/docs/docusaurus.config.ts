@@ -32,7 +32,7 @@ const config: Config = {
       {
         docs: {
           sidebarPath: './sidebars.ts',
-          editUrl: `${repo}/tree/main/website/`,
+          editUrl: `${repo}/tree/main/apps/docs/`,
           showLastUpdateTime: true,
           async sidebarItemsGenerator({ defaultSidebarItemsGenerator, ...args }) {
             const items = await defaultSidebarItemsGenerator(args);

@@ -1,6 +1,5 @@
 {
-  "name": "42space-website",
-  "version": "0.0.0",
+  "name": "@42space/docs",
   "private": true,
   "license": "MIT",
   "scripts": {
@@ -10,7 +9,8 @@
     "serve": "docusaurus serve",
     "clear": "docusaurus clear",
     "swizzle": "docusaurus swizzle",
-    "check-types": "tsc"
+    "check-types": "tsc",
+    "lint": "tsc"
   },
   "dependencies": {
     "@docusaurus/core": "3.10.2",
@@ -31,6 +31,7 @@
     "@docusaurus/module-type-aliases": "3.10.2",
     "@docusaurus/tsconfig": "3.10.2",
     "@docusaurus/types": "3.10.2",
+    "@types/node": "^22.20.6",
     "@types/react": "^19.3.0",
     "autoprefixer": "^10.6.1",
     "postcss": "^8.5.29",

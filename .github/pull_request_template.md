@@ -4,7 +4,7 @@
 
 ## Checklist
 
-- [ ] Tests added or updated, and `PYTHONPATH=src:tests python3 -m unittest discover -s tests` passes
-- [ ] `ruff check src tests scripts` passes
-- [ ] Docs in `website/docs/` updated for user-visible changes
+- [ ] Tests added or updated, and `pnpm test` passes
+- [ ] `pnpm lint` passes
+- [ ] Docs in `apps/docs/docs/` updated for user-visible changes
 - [ ] A line under `[Unreleased]` in `CHANGELOG.md` for user-visible changes

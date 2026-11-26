@@ -1,0 +1,13 @@
+{
+  "name": "@42space/cli",
+  "private": true,
+  "description": "The 42space command-line app (Python, standard library only). These scripts let pnpm run its tasks with the rest of the workspace.",
+  "license": "MIT",
+  "scripts": {
+    "build": "python3 scripts/build.py",
+    "test": "PYTHONPATH=src:tests python3 -m unittest discover -s tests",
+    "lint": "ruff check src tests scripts",
+    "start": "PYTHONPATH=src python3 -m space42",
+    "install-local": "sh install.sh"
+  }
+}
