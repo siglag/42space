@@ -56,7 +56,7 @@ const config: Config = {
       return {
         name: 'tailwind',
         configurePostCss(options) {
-          options.plugins.push(require('postcss-import'), require('tailwindcss'), require('autoprefixer'));
+          options.plugins.push(require('@tailwindcss/postcss'));
           return options;
         },
       };

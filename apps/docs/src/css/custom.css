@@ -1,5 +1,9 @@
-@tailwind components;
-@tailwind utilities;
+/* Tailwind: theme tokens and utilities only. Docusaurus (Infima) owns the base styles, so
+   there is no preflight reset, and utilities stay unlayered so they still win over Infima. */
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' source(none);
+@source '../pages';
+@source '../components';
 
 /* 42space palette: a teal accent on a near-black page. */
 :root {
