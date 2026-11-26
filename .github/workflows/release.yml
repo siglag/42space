@@ -19,17 +19,19 @@ jobs:
 
       - name: Check the tag matches the package version
         run: |
-          version=$(PYTHONPATH=src python -c 'import space42; print(space42.__version__)')
+          version=$(PYTHONPATH=apps/cli/src python -c 'import space42; print(space42.__version__)')
           if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
-            echo "::error::tag ${GITHUB_REF_NAME} does not match version ${version} in src/space42/__init__.py"
+            echo "::error::tag ${GITHUB_REF_NAME} does not match version ${version} in apps/cli/src/space42/__init__.py"
             exit 1
           fi
           echo "VERSION=${version}" >> "$GITHUB_ENV"
 
       - name: Test
+        working-directory: apps/cli
         run: PYTHONPATH=src:tests python -m unittest discover -s tests
 
       - name: Build
+        working-directory: apps/cli
         run: |
           python scripts/build.py
           python dist/42space.pyz --version
@@ -51,5 +53,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/42space.pyz dist/42space.pyz.sha256 \
+          gh release create "$GITHUB_REF_NAME" apps/cli/dist/42space.pyz apps/cli/dist/42space.pyz.sha256 \
             --title "42space $VERSION" --notes-file notes.md --verify-tag

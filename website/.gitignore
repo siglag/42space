@@ -1,7 +1,0 @@
-node_modules
-build/
-.docusaurus/
-.cache-loader/
-.vercel/
-npm-debug.log*
-pnpm-debug.log*
