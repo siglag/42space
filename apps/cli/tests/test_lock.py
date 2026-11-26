@@ -4,8 +4,9 @@ import os
 
 from helpers import Sandbox
 
-from space42 import lockfile, machine, manifest
-from space42 import sync as syncmod
+from space42.core import lockfile, machine, manifest
+from space42.engine import sync as syncmod
+from space42.integrations import git
 
 FAKE_NPM = """#!/bin/sh
 echo "$@" >> "$FAKE_LOG"
@@ -64,10 +65,8 @@ class LockTest(Sandbox):
     def test_failed_lock_commit_still_builds_the_environment(self) -> None:
         from unittest import mock
 
-        from space42 import gitsync
-
         manifest.save_spec(self.paths, {"name": "npm-globals", "strategy": "npm-global", "packages": ["typescript"]})
-        with mock.patch.object(gitsync, "commit", side_effect=RuntimeError("git commit failed")):
+        with mock.patch.object(git, "commit", side_effect=RuntimeError("git commit failed")):
             code, report = self.sync()
         self.assertEqual(code, 0)
         self.assertTrue((self.paths.bin / "typescript").exists())
@@ -76,21 +75,21 @@ class LockTest(Sandbox):
     def test_lock_commit_is_pushed_with_auto_push(self) -> None:
         import subprocess
 
-        from space42 import gitsync
-        from space42.config import set_value
+        from space42.core.config import set_value
+        from space42.integrations import git
 
-        if not gitsync.available():
+        if not git.available():
             self.skipTest("git missing")
-        gitsync.ensure_repo(self.paths)
+        git.ensure_repo(self.paths)
         bare = self.home / "remote.git"
         subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(bare)], check=True)
-        gitsync.set_remote(self.paths, str(bare))
+        git.set_remote(self.paths, str(bare))
         set_value(self.paths, "remote", "auto_push", True)
         manifest.save_spec(self.paths, {"name": "npm-globals", "strategy": "npm-global", "packages": ["typescript"]})
-        gitsync.push(self.paths)
+        git.push(self.paths)
         code, _ = self.sync()
         self.assertEqual(code, 0)
-        self.assertEqual(gitsync.unpushed(self.paths), [])
+        self.assertEqual(git.unpushed(self.paths), [])
 
     def test_other_machine_converges_to_locked_version(self) -> None:
         manifest.save_spec(self.paths, {"name": "npm-globals", "strategy": "npm-global", "packages": ["typescript"]})

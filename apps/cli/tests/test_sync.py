@@ -8,9 +8,9 @@ import unittest
 
 from helpers import Sandbox
 
-from space42 import machine, manifest
-from space42 import sync as syncmod
-from space42.sync import EXIT_OFFLINE, EXIT_OK, EXIT_PARTIAL
+from space42.core import machine, manifest
+from space42.engine import sync as syncmod
+from space42.engine.report import EXIT_OFFLINE, EXIT_OK, EXIT_PARTIAL
 
 
 def quiet(_message: str) -> None:

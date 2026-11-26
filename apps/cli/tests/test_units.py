@@ -3,9 +3,12 @@ from __future__ import annotations
 import tomllib
 import unittest
 
-from space42 import legacy, manifest, shellfiles, tomlw
-from space42.manifest import ToolSpec
-from space42.sync import satisfies
+from space42.core import manifest
+from space42.core.manifest import ToolSpec
+from space42.engine.versions import satisfies
+from space42.integrations import shell
+from space42.lib import tomlw
+from space42.maintenance import migration
 
 
 class TomlWriterTest(unittest.TestCase):
@@ -82,26 +85,26 @@ class RcBlockTest(unittest.TestCase):
 
     def test_append_and_idempotent(self) -> None:
         text = "alias a=b\n"
-        once = shellfiles.with_block(text, self.block)
+        once = shell.with_block(text, self.block)
         self.assertEqual(once, "alias a=b\n\n" + self.block)
-        self.assertEqual(shellfiles.with_block(once, self.block), once)
+        self.assertEqual(shell.with_block(once, self.block), once)
 
     def test_insert_before_exec_zsh(self) -> None:
         text = 'export PATH="$HOME/x:$PATH"\n[[ $- == *i* ]] && exec zsh\n\nsource foo\n'
-        result = shellfiles.with_block(text, self.block, shellfiles.EXEC_ZSH)
+        result = shell.with_block(text, self.block, shell.EXEC_ZSH)
         self.assertLess(result.index("42space"), result.index("exec zsh"))
 
     def test_replace_existing_block(self) -> None:
         text = "a\n\n# >>> 42space >>>\nOLD\n# <<< 42space <<<\nb\n"
-        self.assertIn("X", shellfiles.with_block(text, self.block))
-        self.assertNotIn("OLD", shellfiles.with_block(text, self.block))
+        self.assertIn("X", shell.with_block(text, self.block))
+        self.assertNotIn("OLD", shell.with_block(text, self.block))
 
     def test_remove_restores_original(self) -> None:
         original = "alias a=b\n"
-        self.assertEqual(shellfiles.without_block(shellfiles.with_block(original, self.block)), original)
+        self.assertEqual(shell.without_block(shell.with_block(original, self.block)), original)
 
     def test_missing_trailing_newline(self) -> None:
-        self.assertTrue(shellfiles.with_block("a", self.block).startswith("a\n\n"))
+        self.assertTrue(shell.with_block("a", self.block).startswith("a\n\n"))
 
 
 class LegacyTest(unittest.TestCase):
@@ -114,11 +117,11 @@ class LegacyTest(unittest.TestCase):
             'eval "$(42space --completion zsh)"\n'
             "alias x=y\n"
         )
-        result = legacy.comment_v1_lines(text)
-        self.assertEqual(result.count(legacy.MIGRATED), 4)
+        result = migration.comment_v1_lines(text)
+        self.assertEqual(result.count(migration.MIGRATED), 4)
         self.assertIn("export COREPACK_HOME=/goinfre/u/corepack\n", result)
         self.assertIn("\nalias x=y\n", result)
-        self.assertEqual(legacy.comment_v1_lines(result), result)
+        self.assertEqual(migration.comment_v1_lines(result), result)
 
 
 if __name__ == "__main__":
@@ -127,7 +130,7 @@ if __name__ == "__main__":
 
 class UiTest(unittest.TestCase):
     def test_pad_ignores_colour_codes(self) -> None:
-        from space42 import ui
+        from space42.cli import ui
 
         self.assertEqual(ui.pad("\033[32mok\033[0m", 5), "\033[32mok\033[0m   ")
         self.assertEqual(ui.pad("toolong", 3), "toolong")

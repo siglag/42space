@@ -9,10 +9,12 @@ import subprocess
 
 from helpers import Sandbox
 
-from space42 import cli, manifest, repos
-from space42 import sync as syncmod
-from space42.scanners import installs
-from space42.scanners import repos as repo_scanner
+from space42 import cli
+from space42.core import manifest
+from space42.discovery.scanners import installs
+from space42.discovery.scanners import repos as repo_scanner
+from space42.engine import sync as syncmod
+from space42.integrations import repos
 
 GIT_ENV = {
     "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t",

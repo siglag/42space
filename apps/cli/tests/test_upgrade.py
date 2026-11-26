@@ -9,7 +9,8 @@ from unittest import mock
 
 from helpers import Sandbox
 
-from space42 import catalog, cli, lockfile, manifest
+from space42 import cli
+from space42.core import catalog, lockfile, manifest
 
 
 class LatestVersionTest(unittest.TestCase):

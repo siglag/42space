@@ -11,9 +11,10 @@ from pathlib import Path
 
 from helpers import Sandbox
 
-from space42 import manifest, shellfiles
-from space42 import sync as syncmod
-from space42.commands.common import ensure_initialized
+from space42.cli.commands.common import ensure_initialized
+from space42.core import manifest
+from space42.engine import sync as syncmod
+from space42.integrations import shell as shell_integration
 
 SHELLS = [s for s in ("bash", "zsh") if shutil.which(s)]
 
@@ -29,7 +30,7 @@ class ShellTest(Sandbox):
 
     def prepare(self, mode: str = "background") -> None:
         ensure_initialized(self.paths)
-        shellfiles.write_shell_files(self.paths, {"restore": {"on_login": mode}, "observe": {"background_scan": False}})
+        shell_integration.write_shell_files(self.paths, {"restore": {"on_login": mode}, "observe": {"background_scan": False}})
 
     def test_fast_path_is_silent_and_sets_path(self) -> None:
         self.prepare()
@@ -115,7 +116,7 @@ class ShellTest(Sandbox):
             self.assertEqual(self.run_shell(shell, self.init_line()).stderr, "")
 
     def test_completion_scripts_parse(self) -> None:
-        for shell, text in (("bash", shellfiles.completion_bash()), ("zsh", shellfiles.completion_zsh())):
+        for shell, text in (("bash", shell_integration.completion_bash()), ("zsh", shell_integration.completion_zsh())):
             if shutil.which(shell):
                 with self.subTest(shell=shell):
                     result = subprocess.run([shell, "-n"], input=text, capture_output=True, text=True, check=False)

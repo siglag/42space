@@ -8,9 +8,10 @@ import shutil
 
 from helpers import Sandbox
 
-from space42 import cli, lockfile, manifest
-from space42 import sync as syncmod
-from space42.scanners import vscode as vscode_scanner
+from space42 import cli
+from space42.core import lockfile, manifest
+from space42.discovery.scanners import vscode as vscode_scanner
+from space42.engine import sync as syncmod
 
 FAKE_CODE = """#!/usr/bin/env python3
 import json, os, sys

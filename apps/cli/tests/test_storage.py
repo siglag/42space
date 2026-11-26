@@ -6,9 +6,11 @@ import subprocess
 
 from helpers import Sandbox
 
-from space42 import manifest, shellfiles, storage
-from space42 import sync as syncmod
-from space42.commands.common import ensure_initialized
+from space42.cli.commands.common import ensure_initialized
+from space42.core import manifest
+from space42.engine import sync as syncmod
+from space42.integrations import shell
+from space42.maintenance import storage
 
 
 def quiet(_message: str) -> None:
@@ -82,7 +84,7 @@ class RelocateTest(Sandbox):
         cache = self.make_cache()
         storage.relocate(self.paths, cache, "cache")
         syncmod.run(self.paths, out=quiet)
-        shellfiles.write_shell_files(self.paths, {"restore": {"on_login": "off"}, "observe": {"background_scan": False}})
+        shell.write_shell_files(self.paths, {"restore": {"on_login": "off"}, "observe": {"background_scan": False}})
         shutil.rmtree(self.goinfre)
         self.goinfre.mkdir()
         env = dict(os.environ, HOME=str(self.home), PATH="/usr/bin:/bin")

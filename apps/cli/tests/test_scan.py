@@ -6,9 +6,11 @@ import tomllib
 
 from helpers import Sandbox
 
-from space42 import cli, inbox, manifest
-from space42.inbox import Candidate
-from space42.scanners import installs, links, packages, rcfiles
+from space42 import cli
+from space42.core import manifest
+from space42.discovery import inbox
+from space42.discovery.inbox import Candidate
+from space42.discovery.scanners import installs, links, packages, rcfiles
 
 
 def make_exe(path, text: str = "#!/bin/sh\necho v1.2.3\n") -> None:

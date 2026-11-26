@@ -10,10 +10,11 @@ import unittest
 
 from helpers import Sandbox
 
-from space42 import journal, shellfiles
-from space42.commands.common import ensure_initialized
-from space42.scanners import installs
-from space42.scanners import journal as journal_scanner
+from space42.cli.commands.common import ensure_initialized
+from space42.discovery.scanners import installs
+from space42.discovery.scanners import journal as journal_scanner
+from space42.integrations import shell as shell_integration
+from space42.integrations.shell import journal
 
 
 def write_raw(paths, *commands: tuple[int, str, str]) -> None:
@@ -148,5 +149,5 @@ class HookTest(Sandbox):
     def test_hook_can_be_disabled(self) -> None:
         cfg = {"restore": {"on_login": "off"}, "observe": {"background_scan": False, "shell_hook": False}}
         ensure_initialized(self.paths)
-        shellfiles.write_shell_files(self.paths, cfg)
+        shell_integration.write_shell_files(self.paths, cfg)
         self.assertFalse((self.paths.shell_dir / "hook.sh").exists())

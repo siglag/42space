@@ -14,9 +14,9 @@ import threading
 import unittest
 from pathlib import Path
 
-from space42 import manifest
-from space42.fsutil import sha256_file
-from space42.paths import Paths
+from space42.core import manifest
+from space42.core.paths import Paths
+from space42.lib.fs import sha256_file
 
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
