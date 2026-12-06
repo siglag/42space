@@ -12,6 +12,21 @@ Start with:
 42space status
 ```
 
+## "unreadable file(s) moved aside"
+
+`doctor` reports this when a state file (the inbox, the lock file or the
+approvals) could not be read. 42space moves it to `<name>.corrupt.<time>`
+instead of overwriting it and carries on with defaults. Look at the file, fix
+or delete it, then run `42space sync`. A damaged lock file counts as empty
+until the next sync records versions again, so check `42space status` and
+`42space upgrade` plans before trusting pinned versions.
+
+## Crashes
+
+A command never shows a bare traceback. If something inside 42space fails, the
+message says so and the traceback is saved to
+`~/.local/state/42space/console-errors.log`; attach it to your bug report.
+
 ## A tool shows as broken
 
 `status` says **broken** when a tool's install no longer matches what was

@@ -109,6 +109,11 @@ def run(paths: Paths) -> list[tuple[str, str, str]]:
 
     checks += vscode_checks(paths, specs)
 
+    moved = sorted({f for d in (paths.repo, paths.state_dir) if d.is_dir() for f in d.glob("*.corrupt.*")})
+    if moved:
+        names = ", ".join(dict.fromkeys(f.name.split(".corrupt.")[0] for f in moved))
+        add((WARN, "corrupt", f"unreadable file(s) moved aside, now ignored: {names}. Inspect, then delete the *.corrupt.* files"))
+
     remote = git.remote_url(paths)
     add((OK if remote else WARN, "remote", remote or "no git remote (42space remote set <url>)"))
     pending = git.summary(paths)

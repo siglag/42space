@@ -5,16 +5,46 @@ from __future__ import annotations
 import contextlib
 import fcntl
 import hashlib
+import json
 import os
 import shutil
 import stat
 import tempfile
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 
 class LockBusy(RuntimeError):
     pass
+
+
+def read_json_quarantine(
+    path: Path, kind: type = dict, check: Callable[[Any], bool] | None = None
+) -> tuple[Any, Path | None]:
+    """Read a JSON file of type ``kind``, and optionally one that passes ``check``.
+
+    Returns ``(None, None)`` when the file is missing. A file that is unreadable,
+    is not valid JSON or has the wrong shape is moved aside to
+    ``<name>.corrupt.<timestamp>`` so the evidence survives, and the function
+    returns ``(None, moved_to)``. Callers fall back to their defaults and can
+    point the user at the moved file.
+    """
+    path = Path(path)
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return None, None  # other OSErrors propagate: never guess at unreadable state
+    try:
+        data = json.loads(raw)  # bytes: invalid UTF-8 raises UnicodeDecodeError, a ValueError
+    except ValueError:
+        data = None
+    if isinstance(data, kind) and (check is None or check(data)):
+        return data, None
+    moved = path.with_name(f"{path.name}.corrupt.{int(time.time())}")
+    os.replace(path, moved)
+    return None, moved
 
 
 def atomic_write(path: Path, data: str | bytes, mode: int | None = None) -> None:

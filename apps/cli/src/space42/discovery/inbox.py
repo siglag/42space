@@ -8,12 +8,12 @@ until reviewed. Ignored candidates are remembered forever by id."""
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
 from space42.core.machine import now
 from space42.core.paths import Paths
-from space42.lib.fs import atomic_write, sha256_text
+from space42.lib.fs import atomic_write, read_json_quarantine, sha256_text
 
 
 @dataclass
@@ -39,14 +39,18 @@ def _file(paths: Paths):
 
 
 def load(paths: Paths) -> dict[str, Any]:
-    try:
-        data = json.loads(_file(paths).read_text())
-    except (OSError, ValueError):
-        data = {}
+    """The inbox state. A corrupt file is moved aside (see read_json_quarantine) and replaced by an empty one."""
+    data, _moved = read_json_quarantine(_file(paths), check=_valid_shape)
+    data = data or {}
     data.setdefault("pending", {})
     data.setdefault("ignored", [])
     data.setdefault("last_scan", "")
     return data
+
+
+def _valid_shape(data: dict[str, Any]) -> bool:
+    return (isinstance(data.get("pending", {}), dict) and isinstance(data.get("ignored", []), list)
+            and isinstance(data.get("last_scan", ""), str))
 
 
 def save(paths: Paths, data: dict[str, Any]) -> None:
@@ -56,8 +60,27 @@ def save(paths: Paths, data: dict[str, Any]) -> None:
 KIND_ORDER = ("npm", "uv", "vscode", "repo", "python", "install", "script", "build", "rc", "link", "path")
 
 
+_FIELDS = {f.name for f in fields(Candidate)}
+
+
+def _candidate(item: Any) -> Candidate | None:
+    """Rebuild a candidate from its saved form. Malformed entries (hand-edited or from another version) are skipped."""
+    if not isinstance(item, dict):
+        return None
+    known = {key: value for key, value in item.items() if key in _FIELDS}
+    try:
+        candidate = Candidate(**known)
+    except TypeError:  # a required field is missing
+        return None
+    if not all(isinstance(getattr(candidate, name), str) for name in ("kind", "key", "summary", "hint")):
+        return None
+    if not isinstance(candidate.action, dict):
+        return None
+    return candidate
+
+
 def pending(paths: Paths) -> list[Candidate]:
-    items = [Candidate(**item) for item in load(paths)["pending"].values()]
+    items = [c for c in (_candidate(item) for item in load(paths)["pending"].values()) if c]
     rank = {kind: index for index, kind in enumerate(KIND_ORDER)}
     return sorted(items, key=lambda c: (rank.get(c.kind, len(rank)), c.key.lower()))
 
@@ -68,14 +91,14 @@ def merge(paths: Paths, found: list[Candidate]) -> list[Candidate]:
     data = load(paths)
     ignored = set(data["ignored"])
     previous = data["pending"]
-    current = {cid: item for cid, item in previous.items() if item.get("sticky")}
+    current = {cid: item for cid, item in previous.items() if isinstance(item, dict) and item.get("sticky")}
     for candidate in found:
         if candidate.id not in ignored:
             current[candidate.id] = asdict(candidate)
     data["pending"] = current
     data["last_scan"] = now()
     save(paths, data)
-    return [Candidate(**item) for cid, item in current.items() if cid not in previous]
+    return [c for c in (_candidate(item) for cid, item in current.items() if cid not in previous) if c]
 
 
 def resolve(paths: Paths, candidate_id: str, ignore: bool = False) -> None:

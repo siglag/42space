@@ -28,4 +28,5 @@ COMMANDS: dict[str, str] = {
     "init": "create the environment repo and goinfre layout",
     "enable": "init + install shell integration",
     "disable": "remove shell integration (data is kept)",
+    "tui": "interactive console: run any command, see its output and the inbox",
 }

@@ -17,6 +17,7 @@ GROUPS: list[tuple[str, list[str]]] = [
     ("Learn what changed", ["scan", "review", "journal", "recipe"]),
     ("Environment", ["env", "path"]),
     ("Setup", ["init", "enable", "disable", "shell", "migrate", "remote", "log"]),
+    ("Interactive", ["tui"]),
 ]
 
 OVERVIEW_EXAMPLES = """\
@@ -180,6 +181,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     for name in ("status", "doctor", "init", "enable", "disable"):
         command(name)
+
+    command("tui")
 
     p = command("add")
     p.add_argument("tool", metavar="TOOL", help="what to add (see the kinds below)")

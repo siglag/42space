@@ -12,7 +12,7 @@ from typing import Any
 
 from space42.core.config import SCHEMA
 from space42.core.paths import Paths
-from space42.lib.fs import atomic_write
+from space42.lib.fs import atomic_write, read_json_quarantine
 
 
 def now() -> str:
@@ -57,17 +57,8 @@ def facts() -> dict[str, Any]:
 
 
 def read_json(path: Path) -> dict[str, Any] | None:
-    try:
-        return json.loads(path.read_text())
-    except FileNotFoundError:
-        return None
-    except (OSError, ValueError):
-        # Keep the evidence, then behave as if it never existed.
-        try:
-            os.replace(path, path.with_name(f"{path.name}.corrupt.{int(datetime.now().timestamp())}"))
-        except OSError:
-            pass
-        return None
+    data, _moved = read_json_quarantine(path)
+    return data
 
 
 def write_json(path: Path, data: dict[str, Any]) -> None:

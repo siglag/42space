@@ -126,6 +126,17 @@ Rolling back twice returns to where you were.
 | `remote auto-push [on\|off]` | push after every change (default off) |
 | `log` | history of the environment repo (`-n N`, `-p`) |
 
+## Interactive
+
+### `tui`
+
+Opens the full-screen console: every command, its output and the inbox, in one
+window. Needs an interactive terminal. See [the console](../guide/console.md).
+
+```bash
+42space tui
+```
+
 ## Exit codes
 
 | Code | Meaning |

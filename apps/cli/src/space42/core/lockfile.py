@@ -9,17 +9,17 @@ from __future__ import annotations
 import json
 
 from space42.core.paths import Paths
-from space42.lib.fs import atomic_write
+from space42.lib.fs import atomic_write, read_json_quarantine
 
 SCHEMA = 1
 
 
 def load(paths: Paths) -> dict[str, dict[str, str]]:
-    try:
-        data = json.loads(paths.lock_file.read_text())
-    except (OSError, ValueError):
+    data, _moved = read_json_quarantine(paths.lock_file)  # a corrupt lock is moved aside, then treated as empty
+    tools = (data or {}).get("tools", {})
+    if not isinstance(tools, dict):
         return {}
-    return {tool: dict(versions) for tool, versions in data.get("tools", {}).items()}
+    return {tool: dict(versions) for tool, versions in tools.items() if isinstance(versions, dict)}
 
 
 def _save(paths: Paths, tools: dict[str, dict[str, str]]) -> None:
