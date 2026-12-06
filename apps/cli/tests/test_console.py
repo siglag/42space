@@ -26,7 +26,7 @@ from space42.discovery.inbox import Candidate
 class ConfirmationTest(unittest.TestCase):
     def test_changing_commands_ask_first(self) -> None:
         for argv in (["sync"], ["gc"], ["clean", "browsers"], ["upgrade"], ["rollback", "node"], ["remove", "x"], ["review", "--yes"],
-                     ["recipe", "approve", "x"], ["env", "set", "A=1"], ["remote", "push"], ["shell", "install"]):
+                     ["recipe", "approve", "x"], ["vscode", "repair"], ["env", "set", "A=1"], ["remote", "push"], ["shell", "install"]):
             with self.subTest(argv=argv):
                 self.assertTrue(needs_confirmation(argv))
 
@@ -194,6 +194,55 @@ class ConsoleTest(Sandbox):
         self.assertEqual(console.history[0].code, 1)
         self.assertIn("no automatic fix", console.history[0].output)
         self.assertEqual(len(inbox.pending(self.paths)), 1)
+
+
+class DrillDownTest(Sandbox):
+    def console(self) -> Console:
+        return Console(paths=self.paths, handlers=HANDLERS)
+
+    def test_enter_opens_an_item_and_escape_closes_it(self) -> None:
+        console = self.console()
+        console.select(console.index_of("VS Code"))
+        console.items = lambda: [_row(actions=[])]
+        console.handle("ENTER")
+        self.assertTrue(console.detail)
+        console.handle("ESC")
+        self.assertFalse(console.detail)
+
+    def test_repair_asks_before_it_changes_files(self) -> None:
+        console = self.console()
+        console.select(console.index_of("VS Code"))
+        console.items = lambda: [_row(actions=[("r", ["vscode", "repair"])])]
+        console.handle("ENTER")
+        console.handle("r")
+        self.assertEqual(console.mode, "confirm")
+        console.handle("n")
+        self.assertEqual(console.history, [])
+
+    def test_upgrade_and_remove_items_need_a_yes_too(self) -> None:
+        console = self.console()
+        console.select(console.index_of("Tools"))
+        console.items = lambda: [_row(actions=[("u", ["upgrade", "node"]), ("x", ["remove", "node"])])]
+        console.handle("ENTER")
+        console.handle("x")
+        self.assertEqual((console.mode, console.confirm_argv), ("confirm", ["remove", "node"]))
+        console.handle("n")
+        self.assertEqual(console.history, [])
+
+    def test_keys_outside_an_item_do_not_act_on_it(self) -> None:
+        console = self.console()
+        console.select(console.index_of("Tools"))
+        console.items = lambda: [_row(actions=[("x", ["remove", "node"])])]
+        console.handle("x")  # not open yet: x is the browse key for "type remove ..." and changes nothing
+        self.assertEqual(console.history, [])
+        self.assertEqual(console.mode, "input")
+
+
+def _row(actions):
+    from space42.cli.tui import Action, Row
+
+    return Row(label="node", sub="archive", facts=["strategy  archive"],
+               actions=[Action(key, "label", argv) for key, argv in actions])
 
 
 def _args(argv: list[str]):
