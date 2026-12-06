@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import fcntl
 import hashlib
 import json
@@ -18,6 +19,30 @@ from typing import Any
 
 class LockBusy(RuntimeError):
     pass
+
+
+def move_file(source: Path, destination: Path) -> None:
+    """Move a file, also across filesystems (goinfre and HOME are different ones).
+
+    ``os.replace`` refuses to move across filesystems, so the file is copied to a
+    temporary name next to the destination, put in place atomically, and then the
+    source is removed. Mode bits are kept by the copy.
+    """
+    source, destination = Path(source), Path(destination)
+    try:
+        os.replace(source, destination)
+        return
+    except OSError as caught:
+        if caught.errno != errno.EXDEV:
+            raise
+    temporary = destination.with_name(f".{destination.name}.moving")
+    try:
+        shutil.copy2(source, temporary)
+        os.replace(temporary, destination)
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(temporary)
+    os.unlink(source)
 
 
 def read_json_quarantine(

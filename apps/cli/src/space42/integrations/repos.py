@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 
 from space42.core.paths import Paths
+from space42.lib.fs import move_file
 
 SPEC_NAME = "repos"
 MAX_SECRET_BYTES = 1 << 20
@@ -144,7 +145,7 @@ def link_secret(paths: Paths, name: str, repo: Path, relative: str) -> str | Non
             if not newer_here:
                 target.unlink()
         if target.exists():
-            os.replace(target, store)
+            move_file(target, store)
     elif not store.exists():
         return f"{relative}: no saved copy yet (create it in the repo and run `42space sync`)"
     _private(store, paths.secrets)
