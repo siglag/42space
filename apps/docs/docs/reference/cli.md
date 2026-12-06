@@ -78,6 +78,10 @@ Rolling back twice returns to where you were.
   unpushed changes, and the state of every tool.
 - `42space vscode [list|profiles]`: extensions with version, channel,
   profiles and state; or the profiles VS Code knows.
+- `42space vscode repair [--dry-run]`: finds extensions that are listed as
+  installed but whose files are broken or missing, and reinstalls them. The
+  broken folders are moved to `backups/vscode-corrupt` and the registry is
+  backed up first. `--dry-run` lists the problems and changes nothing.
 - `42space repos`: synced repos and whether they and their secrets are in
   place.
 
