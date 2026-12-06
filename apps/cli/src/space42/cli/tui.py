@@ -88,7 +88,7 @@ def needs_confirmation(argv: list[str]) -> bool:
     if not argv or "--dry-run" in argv or "--list" in argv:
         return False
     command, rest = argv[0], argv[1:2]
-    if command in {"sync", "gc", "upgrade", "rollback", "remove", "relocate", "disable", "migrate"}:
+    if command in {"sync", "gc", "clean", "upgrade", "rollback", "remove", "relocate", "disable", "migrate"}:
         return True
     if command == "review":
         return "--yes" in argv

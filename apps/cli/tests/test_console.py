@@ -25,7 +25,7 @@ from space42.discovery.inbox import Candidate
 
 class ConfirmationTest(unittest.TestCase):
     def test_changing_commands_ask_first(self) -> None:
-        for argv in (["sync"], ["gc"], ["upgrade"], ["rollback", "node"], ["remove", "x"], ["review", "--yes"],
+        for argv in (["sync"], ["gc"], ["clean", "browsers"], ["upgrade"], ["rollback", "node"], ["remove", "x"], ["review", "--yes"],
                      ["recipe", "approve", "x"], ["env", "set", "A=1"], ["remote", "push"], ["shell", "install"]):
             with self.subTest(argv=argv):
                 self.assertTrue(needs_confirmation(argv))

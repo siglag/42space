@@ -9,6 +9,9 @@ version may change behaviour; such changes are called out below.
 
 ### Added
 
+- `42space clean browsers [--dry-run]` clears browser caches (Chrome, Chromium,
+  Brave, Firefox, Zen, native and flatpak) and skips any browser that is running.
+  Profiles, cookies, history and bookmarks are never touched.
 - `42space vscode repair` reinstalls every managed extension whose files are
   missing or damaged. `--dry-run` lists them first. Broken folders are moved to
   the state backups, not deleted.

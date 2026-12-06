@@ -83,6 +83,18 @@ Rolling back twice returns to where you were.
 
 ## This machine
 
+### `clean`
+
+Clears caches that programs rebuild on their own. Only cache folders are
+touched: profiles, cookies, history and bookmarks stay. A browser that is
+running is skipped.
+
+```bash
+42space clean browsers --dry-run   # what would be freed
+42space clean browsers             # clear it
+```
+
+
 | Command | Options | Does |
 |---|---|---|
 | `sync` | `--dry-run`, `-v`, `--quiet`, `--auto` | install or repair everything on this machine |
