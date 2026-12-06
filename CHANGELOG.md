@@ -7,6 +7,8 @@ version may change behaviour; such changes are called out below.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-06
+
 ### Added
 
 - `42space tui`: a full-screen console over every command. Run any command and
@@ -125,7 +127,8 @@ version may change behaviour; such changes are called out below.
 
 - First version: npm and pnpm relocation to goinfre and shell PATH setup.
 
-[Unreleased]: https://github.com/siglag/42space/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/siglag/42space/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/siglag/42space/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/siglag/42space/releases/tag/v0.6.0
 [0.5.0]: https://github.com/siglag/42space/commits/29bcb6f
 [0.4.0]: https://github.com/siglag/42space/commits/9e20550
