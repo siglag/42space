@@ -134,6 +134,10 @@ def link_secret(paths: Paths, name: str, repo: Path, relative: str) -> str | Non
     if target.exists():
         if not target.is_file():
             return f"{relative}: is not a regular file; left alone"
+        if is_repo(repo) and tracked(repo, relative):
+            # git owns this file: moving it would show as deleted and break pulls. Leave it alone.
+            return (f"{relative}: is tracked by git, so it is not linked from HOME "
+                    f"(`git rm --cached {relative}` in the repo lets 42space keep it instead)")
         store.parent.mkdir(parents=True, exist_ok=True)
         if store.exists() and store.read_bytes() != target.read_bytes():
             # both changed: keep the newer copy, never lose the other
@@ -152,6 +156,44 @@ def link_secret(paths: Paths, name: str, repo: Path, relative: str) -> str | Non
     target.parent.mkdir(parents=True, exist_ok=True)
     target.symlink_to(store)
     return message
+
+
+def adopt_directory(paths: Paths, name: str, path: Path, secrets: list[str]) -> str | None:
+    """Prepare a goinfre folder that is not a clone yet but holds only the listed secret files.
+
+    The secrets move into HOME (their saved copy), the folder is cleared, and the caller can clone into it.
+    Returns a message when the folder holds anything else, or when a saved copy would be overwritten."""
+    if not path.exists():
+        return None
+    if not path.is_dir():
+        return f"{path} exists and is not a directory"
+    files = [item for item in path.rglob("*") if item.is_file() or item.is_symlink()]
+    extra = sorted(str(item.relative_to(path)) for item in files if str(item.relative_to(path)) not in secrets)
+    if extra:
+        return (f"{path} exists but is not a git repo and holds files that are not secrets "
+                f"({', '.join(extra[:3])}{' ...' if len(extra) > 3 else ''}); move it away to let 42space clone")
+    different = []
+    for item in files:
+        relative = str(item.relative_to(path))
+        store = store_path(paths, name, relative)
+        if store.exists() and store.read_bytes() != item.read_bytes():
+            different.append(relative)
+    if different:  # two different copies: never guess which one is right
+        return (f"{path}: a saved copy of {', '.join(different)} differs from this one in HOME; "
+                "compare them and remove one, then sync again")
+    for item in files:
+        relative = str(item.relative_to(path))
+        store = store_path(paths, name, relative)
+        store.parent.mkdir(parents=True, exist_ok=True)
+        if store.exists():
+            item.unlink()  # the same secret is already saved: the duplicate here goes
+        else:
+            move_file(item, store)
+        _private(store, paths.secrets)
+    for directory in sorted((d for d in path.rglob("*") if d.is_dir()), key=lambda d: len(d.parts), reverse=True):
+        directory.rmdir()
+    path.rmdir()
+    return None
 
 
 def secret_ok(paths: Paths, name: str, repo: Path, relative: str) -> bool:

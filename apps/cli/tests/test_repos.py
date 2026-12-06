@@ -132,9 +132,46 @@ class RepoTest(Sandbox):
         self.cli("add", f"repo:{self.project}")
         shutil.rmtree(self.project)
         self.project.mkdir()
+        (self.project / "stray.txt").write_text("mine\n")  # not a secret: 42space must not touch it
         code, out = self.cli("sync")
         self.assertNotEqual(code, 0)
         self.assertIn("exists but is not a git repo", out)
+        self.assertEqual((self.project / "stray.txt").read_text(), "mine\n")
+
+    def test_folder_with_only_secrets_is_adopted_and_cloned(self) -> None:
+        self.cli("add", f"repo:{self.project}")
+        shutil.rmtree(self.project)
+        self.project.mkdir()
+        (self.project / ".env").write_text("TOKEN=secret\n")  # the same secret as the saved copy
+        code, out = self.cli("sync")
+        self.assertEqual(code, 0, out)
+        self.assertEqual((self.project / "README").read_text(), "hi\n")
+        self.assertEqual(self.store().read_text(), "TOKEN=secret\n")
+        self.assertTrue((self.project / ".env").is_symlink())
+
+    def test_folder_with_a_different_secret_is_left_alone(self) -> None:
+        self.cli("add", f"repo:{self.project}")
+        shutil.rmtree(self.project)
+        self.project.mkdir()
+        (self.project / ".env").write_text("TOKEN=different\n")
+        code, out = self.cli("sync")
+        self.assertNotEqual(code, 0)
+        self.assertIn("differs from this one in HOME", out)
+        self.assertEqual((self.project / ".env").read_text(), "TOKEN=different\n")
+        self.assertEqual(self.store().read_text(), "TOKEN=secret\n")
+
+    def test_tracked_secret_is_left_alone(self) -> None:
+        self.cli("add", f"repo:{self.project}")
+        env_file = self.project / ".env"
+        env_file.unlink()
+        env_file.write_text("TOKEN=tracked\n")
+        run("git", "add", "-f", ".env", cwd=self.project)  # the repo now tracks this file
+        run("git", "commit", "-q", "-m", "track env", cwd=self.project, )
+        entry_message = repos.link_secret(self.paths, "proj", self.project, ".env")
+        self.assertIsNotNone(entry_message)
+        self.assertIn("tracked by git", entry_message)
+        self.assertFalse(env_file.is_symlink())
+        self.assertEqual(env_file.read_text(), "TOKEN=tracked\n")
 
     def test_scanner_offers_repos_and_new_secrets(self) -> None:
         bare = self.goinfre / "scratch"
