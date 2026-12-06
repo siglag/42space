@@ -355,6 +355,35 @@ class VscodeTest(Sandbox):
         self.assertIn("ms-python.python", self.log.read_text())
         self.assertEqual(json.loads((directory / "package.json").read_text())["publisher"], "ms-python")
 
+    def test_registered_but_missing_extension_is_reinstalled(self) -> None:
+        # the state seen in the wild: VS Code's registry lists an extension whose folder is gone,
+        # so `code --install-extension` answers "already installed" and nothing happens
+        self.cli("add", "vscode:ms-python.python", "--no-sync")
+        root = self.paths.tools / "vscode-extensions"
+        root.mkdir(parents=True, exist_ok=True)
+        index = [{"identifier": {"id": "ms-python.python"}, "version": "9.9.9", "relativeLocation": "gone-9.9.9"}]
+        (root / "extensions.json").write_text(json.dumps(index))
+        code, out = self.cli("sync")
+        self.assertEqual(code, 0, out)
+        self.assertIn("ms-python.python", self.log.read_text())
+        registry = json.loads((root / "extensions.json").read_text())
+        self.assertFalse(any(entry.get("relativeLocation") == "gone-9.9.9" for entry in registry))
+        backups = list((self.paths.state_dir / "backups" / "vscode-registry").glob("*.json"))
+        self.assertTrue(backups, "the registry is backed up before it is changed")
+
+    def test_repair_dry_run_lists_broken_extensions_and_changes_nothing(self) -> None:
+        self.cli("add", "vscode:ms-python.python", "--no-sync")
+        root = self.paths.tools / "vscode-extensions"
+        root.mkdir(parents=True, exist_ok=True)
+        index = [{"identifier": {"id": "ms-python.python"}, "version": "9.9.9", "relativeLocation": "gone-9.9.9"}]
+        (root / "extensions.json").write_text(json.dumps(index))
+        code, out = self.cli("vscode", "repair", "--dry-run")
+        self.assertEqual(code, 0, out)
+        self.assertIn("ms-python.python", out)
+        self.assertIn("dry run", out)
+        self.assertFalse(self.log.exists() and "--install-extension" in self.log.read_text())
+        self.assertEqual(json.loads((root / "extensions.json").read_text()), index)
+
     def test_add_and_remove_extension(self) -> None:
         self.cli("add", "vscode:ms-python.python", "--no-sync")
         spec = manifest.read_spec_data(self.paths, "vscode-extensions")

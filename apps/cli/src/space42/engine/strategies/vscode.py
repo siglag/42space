@@ -84,6 +84,16 @@ class VscodeExtensionStrategy(Strategy):
                 if str(caught) not in problems:
                     problems.append(str(caught))
                 continue
+            if installed is not None and vscode.package_manifest(prefix, name, installed) is None:
+                # registered, but the files are gone or damaged: VS Code would say "already installed" and skip it
+                version = str(installed.get("version", ""))
+                note = vscode.forget_stale(env.paths.home, prefix, profile, name, env.paths.backups)
+                moved = vscode.quarantine_folder(prefix, name, version, env.paths.backups)
+                if note:
+                    env.log(f"{extension}: {note}")
+                if moved:
+                    env.log(f"{extension}: broken files moved to {moved}")
+                installed = None
             wanted = options.get("pre_release")
             switching = installed is not None and wanted is not None and vscode.is_pre_release(installed) != wanted
             pinned = locked.get(name) if unpinned(extension) else None
