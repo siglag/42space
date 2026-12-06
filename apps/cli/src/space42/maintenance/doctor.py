@@ -78,7 +78,7 @@ def run(paths: Paths) -> list[tuple[str, str, str]]:
                 actual = os.environ.get(key)
                 if actual is not None and actual != value:
                     add((WARN, "override", f"{key}={actual} (policy {name} wants {value}); set later in an rc file?"))
-    npm_bins = [d for d in path_dirs if d.rstrip("/").endswith("npm-global/bin")]
+    npm_bins = [d for d in path_dirs if d.rstrip("/").endswith("npm-global/bin") and os.path.isdir(d)]
     if len(set(npm_bins)) > 1:
         add((WARN, "PATH", "multiple npm global bins: " + ", ".join(dict.fromkeys(npm_bins))))
     for directory in dict.fromkeys(path_dirs):
