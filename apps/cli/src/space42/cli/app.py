@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import sys
 
+from space42.cli import tui
 from space42.cli.commands.environment import cmd_env, cmd_path
 from space42.cli.commands.journal import cmd_journal
 from space42.cli.commands.recipe import cmd_recipe
@@ -49,6 +50,13 @@ HANDLERS = {
     "enable": cmd_enable,
     "disable": cmd_disable,
 }
+
+
+def cmd_tui(paths: Paths, args) -> int:
+    return tui.run(paths, HANDLERS)
+
+
+HANDLERS["tui"] = cmd_tui
 
 
 def main(argv: list[str] | None = None) -> int:

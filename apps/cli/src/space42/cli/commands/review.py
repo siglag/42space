@@ -82,7 +82,7 @@ def _add_args(*argv: str) -> argparse.Namespace:
     return build_parser().parse_args(["add", *argv, "--no-sync"])
 
 
-def _apply(paths: Paths, action: dict[str, str]) -> bool:
+def apply_action(paths: Paths, action: dict[str, str]) -> bool:
 
     if action["type"] == "add":
         return cmd_add(paths, _add_args(action["target"], *action.get("flags", []))) == 0
@@ -149,7 +149,7 @@ def cmd_review(paths: Paths, args) -> int:
             tally["skipped"] += len(items) - index + 1
             break
         if answer == "a":
-            if _apply(paths, candidate.action):
+            if apply_action(paths, candidate.action):
                 inbox.resolve(paths, candidate.id)
                 accepted.add(key)
                 changed = True
