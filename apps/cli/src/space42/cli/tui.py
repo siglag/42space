@@ -55,6 +55,8 @@ SECTIONS: list[tuple[str, list[str] | None]] = [
     (HELP, None),
 ]
 SECTION_COMMANDS = {tuple(argv) for _, argv in SECTIONS if argv}
+# Commands that only read: running them leaves the cached panels valid.
+READ_ONLY = {"status", "doctor", "repos", "vscode", "journal", "quota", "log", "scan", "remote"}
 
 KEEP_HISTORY = 200
 PAGE = 10
@@ -308,6 +310,8 @@ class Console:
         self.history.insert(0, outcome)
         del self.history[KEEP_HISTORY:]
         self.shown, self.scroll = outcome, 0
+        if outcome.argv[:1] and (outcome.argv[0] not in READ_ONLY or needs_confirmation(outcome.argv)):
+            self.cache.clear()  # a change makes every cached panel stale: the next visit runs it again
         if tuple(outcome.argv) in SECTION_COMMANDS:
             self.cache[tuple(outcome.argv)] = outcome
         if outcome.ok:
@@ -502,7 +506,9 @@ _ATTR = {"ok": 3, "error": 4, "warn": 5, "muted": 6, "head": 1, "select": 2}
 
 
 def _attr(name: str) -> int:
-    return curses.color_pair(_ATTR[name]) if curses.has_colors() else (curses.A_REVERSE if name in ("head", "select") else 0)
+    if curses.has_colors():
+        return curses.color_pair(_ATTR[name])
+    return curses.A_REVERSE if name in ("head", "select") else 0
 
 
 def _line_attr(text: str) -> str:

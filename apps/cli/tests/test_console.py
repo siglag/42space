@@ -132,6 +132,29 @@ class ConsoleTest(Sandbox):
         self.assertEqual(len(console.history), 1)
         self.assertEqual(console.history[0].argv, ["sync"])
 
+    def test_a_change_refreshes_the_panels_it_affects(self) -> None:
+        console = self.console()
+        console.select(0)  # Overview: status is cached now
+        before = console.shown
+        console.execute(["add", "--no-sync", "npm:left-pad"])
+        self.assertEqual(console.history[0].code, 0)
+        console.select(console.index_of(HELP))
+        console.select(0)
+        self.assertIsNot(console.shown, before)  # not the stale cached status
+        self.assertEqual(console.shown.argv, ["status"])
+
+    def test_accepting_an_inbox_finding_refreshes_the_status_panel(self) -> None:
+        candidate = Candidate(kind="path", key="/x", summary="PATH entry missing",
+                              action={"type": "env_set", "value": "NOT A VALID"})
+        inbox.merge(self.paths, [candidate])
+        console = self.console()
+        console.select(0)
+        cached = console.shown
+        console.select(console.index_of(INBOX))
+        console.handle("ENTER")  # the fix fails, but the attempt is recorded as a change
+        console.select(0)
+        self.assertIsNot(console.shown, cached)
+
     def test_help_panel_lists_the_keys_and_unbound_keys_do_nothing(self) -> None:
         console = self.console()
         console.select(console.index_of(HELP))

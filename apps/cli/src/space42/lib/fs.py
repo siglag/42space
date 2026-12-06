@@ -20,7 +20,9 @@ class LockBusy(RuntimeError):
     pass
 
 
-def read_json_quarantine(path: Path, kind: type = dict, check: Callable[[Any], bool] | None = None) -> tuple[Any, Path | None]:
+def read_json_quarantine(
+    path: Path, kind: type = dict, check: Callable[[Any], bool] | None = None
+) -> tuple[Any, Path | None]:
     """Read a JSON file of type ``kind``, and optionally one that passes ``check``.
 
     Returns ``(None, None)`` when the file is missing. A file that is unreadable,
