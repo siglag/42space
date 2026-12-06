@@ -7,6 +7,19 @@ version may change behaviour; such changes are called out below.
 
 ## [Unreleased]
 
+### Added
+
+- `42space vscode repair` reinstalls every managed extension whose files are
+  missing or damaged. `--dry-run` lists them first. Broken folders are moved to
+  the state backups, not deleted.
+
+### Fixed
+
+- Extensions that VS Code still listed but whose files were gone were never
+  reinstalled: `code --install-extension` answers "already installed", and
+  `sync` reported success. `sync` now clears the stale registry entry first
+  (backed up) and reinstalls.
+
 ## [0.7.0] - 2026-12-06
 
 ### Added

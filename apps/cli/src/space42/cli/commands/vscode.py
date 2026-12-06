@@ -1,4 +1,4 @@
-"""vscode: show managed extensions, their release channel and profiles."""
+"""vscode: show managed extensions, their release channel and profiles; repair broken installs."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from space42.core import lockfile, machine, manifest
 from space42.core.manifest import package_name
 from space42.core.paths import Paths
 from space42.engine import strategies
+from space42.engine.strategies.base import RunEnv
 from space42.integrations import vscode
 
 
@@ -79,10 +80,49 @@ def _profiles(paths: Paths) -> int:
     return 1 if unknown else 0
 
 
+def _repair(paths: Paths, dry_run: bool) -> int:
+    """Reinstall every managed extension whose files are missing or damaged, or whose registry entry is stale.
+
+    Same steps as `sync` for this set: the stale registry entry is backed up and removed, the broken folder is
+    moved to the state backups (never deleted), then the extension is installed from the locked version."""
+    spec = _load(paths)
+    if spec is None or not spec.packages:
+        print("no VS Code extensions managed yet")
+        return 0
+    if not paths.goinfre_available():
+        return fail(f"{paths.goinfre_user} is missing or not writable; extensions live in goinfre")
+    env = RunEnv(paths=paths, facts=machine.facts(), log=lambda message: print(muted(f"    {message}")))
+    strategy = strategies.get(spec)
+    prefix = strategy.prefix(env, spec)
+    found = strategy.problems(env, spec, prefix)
+    if not found:
+        print(success("VS Code extensions: nothing to repair"))
+        return 0
+    print(label(f"VS Code extensions to repair ({len(found)})"))
+    for extension, profile, why in found:
+        print(f"  {extension:44} {muted(profile or vscode.DEFAULT_PROFILE)}  {warning(why)}")
+    if dry_run:
+        print(muted("dry run: nothing changed; run `42space vscode repair` to repair them"))
+        return 0
+    try:
+        strategy.install(env, spec)
+    except (RuntimeError, OSError, vscode.MissingProfile) as caught:
+        return fail(str(caught))
+    left = strategy.problems(env, spec, prefix)
+    if left:
+        for extension, profile, why in left:
+            print(f"  {warning('still broken')} {extension} ({profile or vscode.DEFAULT_PROFILE}): {why}")
+        return 1
+    print(success(f"repaired {len(found)} extension(s)"))
+    return 0
+
+
 def cmd_vscode(paths: Paths, args) -> int:
     try:
         if args.action == "profiles":
             return _profiles(paths)
+        if args.action == "repair":
+            return _repair(paths, args.dry_run)
         return _list(paths)
     except manifest.ManifestError as caught:
         return fail(str(caught))

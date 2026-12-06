@@ -254,7 +254,8 @@ def build_parser() -> argparse.ArgumentParser:
     command("repos")
 
     p = command("vscode")
-    p.add_argument("action", nargs="?", choices=("list", "profiles"), default="list")
+    p.add_argument("action", nargs="?", choices=("list", "profiles", "repair"), default="list")
+    p.add_argument("--dry-run", action="store_true", help="repair: list what would be reinstalled")
 
     p = command("env")
     p.add_argument("action", choices=("set", "unset", "list"))
