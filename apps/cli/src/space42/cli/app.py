@@ -6,6 +6,7 @@ import os
 import sys
 
 from space42.cli import tui
+from space42.cli.commands.clean import cmd_clean
 from space42.cli.commands.environment import cmd_env, cmd_path
 from space42.cli.commands.journal import cmd_journal
 from space42.cli.commands.recipe import cmd_recipe
@@ -39,6 +40,7 @@ HANDLERS = {
     "journal": cmd_journal,
     "recipe": cmd_recipe,
     "gc": cmd_gc,
+    "clean": cmd_clean,
     "vscode": cmd_vscode,
     "repos": cmd_repos,
     "env": cmd_env,

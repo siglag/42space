@@ -29,4 +29,5 @@ COMMANDS: dict[str, str] = {
     "enable": "init + install shell integration",
     "disable": "remove shell integration (data is kept)",
     "tui": "interactive console: run any command, see its output and the inbox",
+    "clean": "clear caches programs rebuild (browsers)",
 }

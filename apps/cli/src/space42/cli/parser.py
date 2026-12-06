@@ -13,7 +13,7 @@ from space42.core.commands import COMMANDS
 
 GROUPS: list[tuple[str, list[str]]] = [
     ("Tools", ["add", "remove", "upgrade", "rollback", "status", "vscode", "repos"]),
-    ("This machine", ["sync", "doctor", "gc", "quota", "relocate"]),
+    ("This machine", ["sync", "doctor", "gc", "clean", "quota", "relocate"]),
     ("Learn what changed", ["scan", "review", "journal", "recipe"]),
     ("Environment", ["env", "path"]),
     ("Setup", ["init", "enable", "disable", "shell", "migrate", "remote", "log"]),
@@ -247,6 +247,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="VS Code: only take the extension out of this profile (repeatable)")
     p.add_argument("--secret", action="append", metavar="PATH",
                    help="repo: only stop syncing this secret file (repeatable)")
+
+    p = command("clean")
+    p.add_argument("target", choices=("browsers",), help="what to clean")
+    p.add_argument("--dry-run", action="store_true", help="show what would be freed, change nothing")
 
     p = command("gc")
     p.add_argument("--dry-run", action="store_true", help="only show what would be deleted")
