@@ -46,8 +46,9 @@ SECTIONS: list[tuple[str, list[str] | None]] = [
     ("Overview", ["status"]),
     ("Doctor", ["doctor"]),
     (INBOX, None),
-    ("Repos", ["repos"]),
-    ("VS Code", ["vscode"]),
+    ("Tools", None),
+    ("Repos", None),
+    ("VS Code", None),
     ("Journal", ["journal"]),
     ("Storage", ["quota", "--top", "8"]),
     ("Remote", ["remote", "status"]),
@@ -96,6 +97,8 @@ def needs_confirmation(argv: list[str]) -> bool:
         return rest == ["approve"]
     if command == "journal":
         return rest == ["clear"]
+    if command == "vscode":
+        return rest == ["repair"]
     if command == "shell":
         return rest in (["install"], ["uninstall"])
     if command in {"env", "path"}:
@@ -266,6 +269,88 @@ HELP_OUTRO = [
 
 
 @dataclass
+class Action:
+    key: str
+    label: str
+    argv: list[str] | None = None  # a command to run (asks first when it changes the machine)
+
+
+@dataclass
+class Row:
+    """One selectable item of a list panel: its line, its facts, and the keys that act on it."""
+
+    label: str
+    sub: str = ""
+    facts: list[str] = field(default_factory=list)
+    actions: list[Action] = field(default_factory=list)
+
+
+ITEM_PANELS = {"Tools", "Repos", "VS Code"}
+
+
+def item_rows(paths: Paths, title: str) -> list[Row]:
+    """The rows of an item panel, read from the same manifest and state the commands use."""
+    from space42.core import lockfile, machine, manifest
+    from space42.core.manifest import package_name
+    from space42.engine import strategies
+    from space42.engine.strategies.base import RunEnv
+    from space42.integrations import vscode
+
+    try:
+        specs = manifest.load_specs(paths)
+    except manifest.ManifestError as caught:
+        return [Row(label="manifest has errors", sub=str(caught).splitlines()[0][:80],
+                    facts=str(caught).splitlines()[1:])]
+    env = RunEnv(paths=paths, facts=machine.facts())
+    if title == "Repos":
+        spec = specs.get("repos")
+        if spec is None:
+            return []
+        problems = strategies.get(spec).problems(env, spec)
+        rows = []
+        for name, entry in spec.data.get("repos", {}).items():
+            state = problems.get(name, "in place")
+            rows.append(Row(
+                label=name, sub=str(entry.get("remote", "")),
+                facts=[f"path      {entry.get('path', '')}", f"secrets   {', '.join(entry.get('secrets', [])) or 'none'}",
+                       f"state     {state}"],
+                actions=[Action("s", "sync (clone and link secrets)", ["sync"]),
+                         Action("x", "stop managing this repo", ["remove", f"repo:{name}"])]))
+        return rows
+    if title == "VS Code":
+        spec = specs.get(vscode.SPEC_NAME)
+        if spec is None:
+            return []
+        strategy = strategies.get(spec)
+        prefix = strategy.prefix(env, spec)
+        broken: dict[str, str] = {}
+        for extension, profile, why in strategy.problems(env, spec, prefix):
+            broken.setdefault(package_name(extension).lower(), f"{why} ({profile or 'Default'})")
+        locked = {k.lower(): v for k, v in lockfile.get(paths, spec.name).items()}
+        rows = []
+        for extension in sorted(spec.packages, key=str.lower):
+            name = package_name(extension).lower()
+            rows.append(Row(
+                label=name, sub=extension.partition("@")[2] or locked.get(name, "latest"),
+                facts=[f"state     {broken.get(name, 'installed')}"],
+                actions=[Action("r", "repair all broken extensions", ["vscode", "repair"]),
+                         Action("x", "stop managing this extension", ["remove", f"vscode:{name}"])]))
+        return rows
+    rows = []  # Tools: every spec that is not a repo set or an extension set
+    for name, spec in sorted(specs.items()):
+        if name in ("repos", vscode.SPEC_NAME):
+            continue
+        version = spec.version or lockfile.get(paths, name).get(name, "")
+        rows.append(Row(
+            label=name, sub=f"{spec.strategy}" + (f" · {version}" if version else ""),
+            facts=[f"strategy  {spec.strategy}", f"file      {spec.path.name if spec.path else ''}"],
+            actions=[Action("u", "upgrade to the newest version", ["upgrade", name]),
+                     Action("b", "roll back to the previous version", ["rollback", name]),
+                     Action("x", "stop managing this tool", ["remove", name])]))
+    return rows
+
+
+@dataclass
 class Console:
     """Everything the screen shows, and what each key does. No terminal access here."""
 
@@ -275,6 +360,7 @@ class Console:
     shown: Outcome | None = None
     scroll: int = 0
     cursor: int = 0
+    detail: bool = False  # an item is open: its keys act on it
     history: list[Outcome] = field(default_factory=list)
     cache: dict[tuple[str, ...], Outcome] = field(default_factory=dict)
     mode: str = "browse"  # browse | input | confirm
@@ -293,8 +379,11 @@ class Console:
     def buffer_line(self) -> str:
         return "42space " + self.buffer
 
+    def items(self) -> list[Row]:
+        return item_rows(self.paths, self.title) if self.title in ITEM_PANELS else []
+
     def rows(self) -> list[Any]:
-        """Selectable rows of the current panel: inbox candidates or activity outcomes."""
+        """Selectable rows of the inbox and activity panels."""
         if self.title == INBOX:
             return inbox.pending(self.paths)
         if self.title == ACTIVITY:
@@ -351,11 +440,12 @@ class Console:
     def select(self, index: int) -> None:
         self.index = index % len(SECTIONS)
         self.scroll = self.cursor = 0
+        self.detail = False
         if self.mode == "browse":
             self._say("")
         if self.title == HELP:
             self.shown = None
-        elif self.title in (INBOX, ACTIVITY):
+        elif self.title in (INBOX, ACTIVITY) or self.title in ITEM_PANELS:
             pass
         else:
             self.refresh(force=False)
@@ -418,10 +508,30 @@ class Console:
     def _move(self, delta: int) -> None:
         if self.title in (INBOX, ACTIVITY):
             self.cursor = min(max(0, self.cursor + delta), max(0, len(self.rows()) - 1))
+        elif self.title in ITEM_PANELS:
+            self.cursor = min(max(0, self.cursor + delta), max(0, len(self.items()) - 1))
         else:
             self.scroll = max(0, self.scroll + delta)
 
+    def _handle_detail(self, key: str) -> bool:
+        """Keys while an item is open. Returns True when the key was used here."""
+        items = self.items()
+        if not items:
+            self.detail = False
+            return False
+        row = items[min(self.cursor, len(items) - 1)]
+        if key in ("BACK", "ESC", "ENTER"):
+            self.detail = False
+            return True
+        for action in row.actions:
+            if key == action.key and action.argv:
+                self.run_action(action.argv)
+                return True
+        return False
+
     def _handle_browse(self, key: str) -> None:
+        if self.detail and self._handle_detail(key):
+            return
         if key == "q":
             self.running = False
         elif key in ("LEFT", "["):
@@ -455,6 +565,8 @@ class Console:
             self.execute(["gc", "--dry-run"])
         elif key == "G":
             self.run_action(["gc"])
+        elif key == "C":
+            self.execute(["clean", "browsers", "--dry-run"])
         elif key == "d" and self.title == INBOX:
             self._decide_selected("done")
         elif key == "i" and self.title == INBOX:
@@ -465,6 +577,8 @@ class Console:
             self.select(self.index_of(ACTIVITY))
         elif key == "v":
             self.select(self.index_of(INBOX))
+        elif key == "t":
+            self.select(self.index_of("Tools"))
         elif key == "?":
             self.select(self.index_of(HELP))
 
@@ -481,6 +595,10 @@ class Console:
     def _act(self) -> None:
         if self.title == INBOX:
             self._decide_selected("accept")
+        elif self.title in ITEM_PANELS:
+            if self.items():
+                self.detail = True
+                self._say("keys on the right act on this item · Esc goes back")
         elif self.title == ACTIVITY:
             rows = self.rows()
             if rows:
@@ -502,13 +620,13 @@ def _key_name(stdscr) -> str:
     return names.get(key, "")
 
 
-_ATTR = {"ok": 3, "error": 4, "warn": 5, "muted": 6, "head": 1, "select": 2}
+_ATTR = {"ok": 3, "error": 4, "warn": 5, "muted": 6, "head": 1, "select": 2, "tag": 7, "border": 8}
 
 
 def _attr(name: str) -> int:
     if curses.has_colors():
         return curses.color_pair(_ATTR[name])
-    return curses.A_REVERSE if name in ("head", "select") else 0
+    return curses.A_REVERSE if name in ("head", "select", "tag") else 0
 
 
 def _line_attr(text: str) -> str:
@@ -522,37 +640,100 @@ def _line_attr(text: str) -> str:
     return ""
 
 
+def _put(stdscr, row: int, col: int, text: str, width: int, attr: int = 0) -> None:
+    with contextlib.suppress(curses.error):
+        stdscr.addnstr(row, col, text, max(0, width), attr)
+
+
+def _box(stdscr, top: int, left: int, height: int, width: int, title: str = "", focused: bool = False) -> None:
+    """A bordered panel with its title in the top edge. The focused panel gets a bold border."""
+    if height < 2 or width < 4:
+        return
+    style = _attr("select") if focused else _attr("border")
+    bottom = top + height - 1
+    right = left + width - 1
+    _put(stdscr, top, left, "┌" + "─" * (width - 2) + "┐", width, style)
+    _put(stdscr, bottom, left, "└" + "─" * (width - 2) + "┘", width, style)
+    for row in range(top + 1, bottom):
+        _put(stdscr, row, left, "│", 1, style)
+        _put(stdscr, row, right, "│", 1, style)
+    if title:
+        tag = f" {title} "[: width - 4]
+        _put(stdscr, top, left + 2, tag, len(tag), _attr("tag") if focused else style)
+
+
+def _tags(stdscr, row: int, width: int, pairs: list[tuple[str, str]]) -> None:
+    """Keys as tags: [key] label, the key highlighted, one line, cut at the edge."""
+    col = 0
+    for key, label in pairs:
+        piece = f" {key} "
+        if col + len(piece) + len(label) + 2 >= width:
+            break
+        _put(stdscr, row, col, piece, len(piece), _attr("tag"))
+        _put(stdscr, row, col + len(piece), f" {label}  ", len(label) + 3, 0)
+        col += len(piece) + len(label) + 3
+
+
+def _tag_pairs(console: Console) -> list[tuple[str, str]]:
+    if console.mode == "input":
+        return [("Enter", "run"), ("Esc", "cancel"), ("↑", "last command")]
+    if console.mode == "confirm":
+        return [("y", "yes"), ("any", "no")]
+    if console.detail:
+        pairs = [("Esc", "back")]
+        items = console.items()
+        if items:
+            pairs += [(a.key, a.label) for a in items[min(console.cursor, len(items) - 1)].actions]
+        return pairs
+    if console.title == INBOX:
+        return [("⏎", "accept"), ("d", "done"), ("i", "ignore"), ("r", "refresh"), ("?", "help"), ("q", "quit")]
+    if console.title == ACTIVITY:
+        return [("⏎", "show output"), ("↑↓", "choose"), ("?", "help"), ("q", "quit")]
+    if console.title in ITEM_PANELS:
+        return [("⏎", "open"), ("↑↓", "choose"), (":", "command"), ("?", "help"), ("q", "quit")]
+    return [("←→", "panel"), ("↑↓", "scroll"), (":", "command"), ("s", "sync"), ("C", "clean caches"),
+            ("?", "help"), ("q", "quit")]
+
+
 def _paint(stdscr, console: Console) -> None:
     stdscr.erase()
     height, width = stdscr.getmaxyx()
-    if height < 12 or width < 50:
-        _put(stdscr, 0, 0, "enlarge the terminal to at least 50x12 (q quits)", width)
+    if height < 14 or width < 52:
+        _put(stdscr, 0, 0, "enlarge the terminal to at least 52x14 (q quits)", width)
         stdscr.refresh()
         return
-    menu_w = max(14, min(20, width // 4))
-    _put(stdscr, 0, 0, f" 42space · {console.title} · {machine.hostname()}", width, _attr("head"))
+    menu_w = max(16, min(22, width // 4))
+    head = f" 42space · {console.title} "
+    _put(stdscr, 0, 0, head + " " * max(0, width - len(head) - len(machine.hostname()) - 2)
+         + machine.hostname() + " ", width, _attr("head"))
+    menu_h = len(SECTIONS) + 2
+    _box(stdscr, 1, 0, min(menu_h, height - 6), menu_w, "panels")
     for row, (index, (title, _)) in enumerate(enumerate(SECTIONS), start=2):
-        count = f" ({len(inbox.pending(console.paths))})" if title == INBOX else ""
+        if row >= min(menu_h, height - 6) + 0:
+            break
         selected = index == console.index
+        count = f" {len(inbox.pending(console.paths))}" if title == INBOX else ""
         text = f"{'▸' if selected else ' '} {title}{count}"
-        _put(stdscr, row, 0, text.ljust(menu_w - 1), menu_w - 1, _attr("select") if selected else 0)
-    body_top, body_bottom = 2, height - 3
-    body_h = body_bottom - body_top + 1
-    body_x, body_w = menu_w + 1, width - menu_w - 2
-    lines = _body(console, body_h, body_w)
-    for offset, (text, style) in enumerate(lines):
-        _put(stdscr, body_top + offset, body_x, text, body_w, _attr(style) if style else 0)
+        _put(stdscr, row, 1, text.ljust(menu_w - 2), menu_w - 2, _attr("select") if selected else 0)
+    body_top, body_h = 1, height - 6
+    body_x, body_w = menu_w, width - menu_w
+    _box(stdscr, body_top, body_x, body_h + 2, body_w, console.title.lower(), focused=True)
+    inner_h, inner_w = body_h, body_w - 2
+    for offset, (text, style) in enumerate(_body(console, inner_h, inner_w)):
+        _put(stdscr, body_top + 1 + offset, body_x + 1, text, inner_w, _attr(style) if style else 0)
+    msg_top = height - 4
+    _box(stdscr, msg_top, 0, 3, width, "status")
     if console.mode == "input":
         prompt, attr = console.buffer_line(), _attr("head")
     elif console.mode == "confirm":
         prompt, attr = console.message, _attr("warn")
     else:
         prompt, attr = console.message, (_attr(console.level) if console.level in _ATTR else 0)
-    _put(stdscr, height - 2, 0, prompt, width, attr)
-    _put(stdscr, height - 1, 0, _hints(console), width, _attr("muted"))
+    _put(stdscr, msg_top + 1, 1, prompt, width - 2, attr)
+    _tags(stdscr, height - 1, width, _tag_pairs(console))
     if console.mode == "input":
         with contextlib.suppress(curses.error):
-            stdscr.move(height - 2, min(width - 1, len(console.buffer_line())))
+            stdscr.move(msg_top + 1, min(width - 2, len(console.buffer_line()) + 1))
     stdscr.refresh()
 
 
@@ -574,6 +755,8 @@ def _body(console: Console, height: int, width: int) -> list[tuple[str, str]]:
         for line in HELP_OUTRO + [f"Crashes, if any, are recorded in {console.paths.state_dir / 'console-errors.log'}"]:
             wrapped.extend(_wrap(line, width))
         return wrapped[:height]
+    if console.title in ITEM_PANELS:
+        return _item_body(console, height, width)
     if console.title in (INBOX, ACTIVITY):
         rows = console.rows()
         if not rows:
@@ -607,21 +790,32 @@ def _body(console: Console, height: int, width: int) -> list[tuple[str, str]]:
     return lines[scroll: scroll + height]
 
 
-def _hints(console: Console) -> str:
-    if console.mode == "input":
-        return "Enter run · Esc cancel · ↑ last command"
-    if console.mode == "confirm":
-        return "y yes · any other key no"
-    if console.title == INBOX:
-        return "Enter accept · d done by hand · i ignore forever · r refresh · ? help · q quit"
-    if console.title == ACTIVITY:
-        return "Enter show output · ↑↓ choose · ? help · q quit"
-    return "←→ panel · ↑↓ scroll · : command · s sync · ? help · q quit"
-
-
-def _put(stdscr, row: int, col: int, text: str, width: int, attr: int = 0) -> None:
-    with contextlib.suppress(curses.error):
-        stdscr.addnstr(row, col, text, max(0, width), attr)
+def _item_body(console: Console, height: int, width: int) -> list[tuple[str, str]]:
+    items = console.items()
+    if not items:
+        return [("nothing here yet: add one with : (for example  : add node@22.11.0)", "muted")]
+    selected = min(console.cursor, len(items) - 1)
+    out: list[tuple[str, str]] = []
+    for number, row in enumerate(items):
+        marker = "›" if number == selected else " "
+        style = "select" if number == selected else ""
+        out.extend(_wrap(f"{marker} {row.label:<28} {row.sub}", width, style, indent="    "))
+    if console.detail:
+        row = items[selected]
+        out.append(("", ""))
+        out.append((f"{row.label}", "head"))
+        for fact in row.facts:
+            out.extend(_wrap(fact, width, "", indent="    "))
+        out.append(("", ""))
+        for action in row.actions:
+            out.extend(_wrap(f"  [{action.key}]  {action.label}", width))
+        if console.shown is not None:
+            out.append(("", ""))
+            out.append((f"last: {console.shown.command} → exit {console.shown.code}", "muted"))
+    top = max(0, len(out) - height if console.detail and len(out) > height else 0)
+    if not console.detail:
+        top = max(0, min(selected, len(out) - 1) - height + 1)
+    return out[top: top + height]
 
 
 def _init_colors() -> None:
@@ -632,7 +826,8 @@ def _init_colors() -> None:
         curses.use_default_colors()
         for pair, (fg, bg) in {1: (curses.COLOR_BLACK, curses.COLOR_CYAN), 2: (curses.COLOR_BLACK, curses.COLOR_WHITE),
                                3: (curses.COLOR_GREEN, -1), 4: (curses.COLOR_RED, -1),
-                               5: (curses.COLOR_YELLOW, -1), 6: (curses.COLOR_WHITE, -1)}.items():
+                               5: (curses.COLOR_YELLOW, -1), 6: (curses.COLOR_WHITE, -1),
+                               7: (curses.COLOR_BLACK, curses.COLOR_YELLOW), 8: (curses.COLOR_CYAN, -1)}.items():
             curses.init_pair(pair, fg, bg)
 
 

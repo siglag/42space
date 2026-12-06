@@ -91,3 +91,10 @@ rather than read or overwritten, and `doctor` says which ones. See
 | `q` | quit |
 
 The console needs an interactive terminal. In a script, use the plain commands.
+
+## Drilling into items
+
+Tools, Repos and VS Code list their items. Press Enter on one to open it: its
+facts show, and the keys in the tag line act on that item (for example `u`
+upgrades a tool, `r` repairs broken VS Code extensions). Esc goes back. Anything
+that changes the machine asks for `y` first.
