@@ -10,7 +10,7 @@ import json
 
 from space42.core.machine import now
 from space42.core.paths import Paths
-from space42.lib.fs import atomic_write, sha256_text
+from space42.lib.fs import atomic_write, read_json_quarantine, sha256_text
 
 
 def _file(paths: Paths):
@@ -22,10 +22,8 @@ def _copies(paths: Paths):
 
 
 def _load(paths: Paths) -> dict[str, dict[str, str]]:
-    try:
-        return json.loads(_file(paths).read_text())
-    except (OSError, ValueError):
-        return {}
+    data, _moved = read_json_quarantine(_file(paths))
+    return data or {}
 
 
 def status(paths: Paths, name: str, content: str) -> str:
