@@ -53,8 +53,11 @@ class GitReposStrategy(Strategy):
         for name, entry in self.entries(env, spec).items():
             path = entry["path"]
             if path.exists() and not repos.is_repo(path):
-                errors.append(f"{name}: {path} exists but is not a git repo; move it away to let 42space clone")
-                continue
+                problem = repos.adopt_directory(env.paths, name, path, entry["secrets"])
+                if problem:
+                    errors.append(f"{name}: {problem}")
+                    continue
+                env.log(f"{name}: {path} held only secret files; they were saved to HOME")
             if not path.exists():
                 if offline_forced():
                     raise OfflineError("offline: repos are cloned from their remote")

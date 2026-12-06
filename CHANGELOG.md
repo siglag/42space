@@ -15,6 +15,11 @@ version may change behaviour; such changes are called out below.
 
 ### Fixed
 
+- Repo secrets: a secret that git tracks is no longer moved out of the clone
+  (it would show as deleted and break pulls); `repos` says so and how to fix it.
+- A goinfre folder that is not a clone yet but holds only the repo's secret
+  files is adopted: the secrets are saved to HOME and the repo is cloned. Two
+  different copies of a secret are never overwritten; sync says which to compare.
 - Extensions that VS Code still listed but whose files were gone were never
   reinstalled: `code --install-extension` answers "already installed", and
   `sync` reported success. `sync` now clears the stale registry entry first
