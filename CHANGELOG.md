@@ -7,6 +7,23 @@ version may change behaviour; such changes are called out below.
 
 ## [Unreleased]
 
+### Added
+
+- `42space tui`: a full-screen console over every command. Run any command and
+  keep its output and exit code, see the status, doctor, repos, VS Code,
+  journal, storage and remote panels, decide the inbox findings (apply, mark
+  done, ignore), and review everything run in the session. Commands that change
+  this machine ask for `y` first. See the [console guide](https://42space.vercel.app/docs/guide/console).
+
+### Fixed
+
+- Damaged state files no longer crash a command. A corrupt or wrongly shaped
+  inbox, lock file or approvals file is moved aside (`<name>.corrupt.<time>`),
+  and `doctor` reports it. Before, an inbox with an unexpected entry crashed
+  `review`, and a damaged lock file was silently treated as empty.
+- Unexpected errors show one line and point to the saved traceback
+  (`~/.local/state/42space/console-errors.log`) instead of a bare crash.
+
 ### Changed
 
 - The repository is a pnpm monorepo: the app lives in `apps/cli` and the
